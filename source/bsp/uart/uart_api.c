@@ -138,7 +138,37 @@ uart_status_t uart_rx_init(uart_rx_t *uart_rx_msg)
         return UART_ERROR;
     }
 
-    HAL_UARTEx_ReceiveToIdle_IT(uart_rx_msg->rx_msg->huart, uart_rx_msg->rx_msg->pBuffer, uart_rx_msg->rx_msg->Len);
+    if (HAL_UARTEx_ReceiveToIdle_IT(uart_rx_msg->rx_msg->huart,
+                                    uart_rx_msg->rx_msg->pBuffer,
+                                    uart_rx_msg->rx_msg->Len) != HAL_OK)
+    {
+        switch ((unsigned long)uart_rx_msg->rx_msg->huart->Instance)
+        {
+        case (unsigned long)USART1_BASE:
+            uart1_msg = NULL;
+            break;
+        case (unsigned long)USART2_BASE:
+            uart2_msg = NULL;
+            break;
+        case (unsigned long)USART3_BASE:
+            uart3_msg = NULL;
+            break;
+        case (unsigned long)UART5_BASE:
+            /* 保留注册，进入与运行时接收异常相同的恢复流程。 */
+            uart5_defer_restart();
+            return UART_RX_PENDING;
+        case (unsigned long)UART7_BASE:
+            uart7_msg = NULL;
+            break;
+        case (unsigned long)USART10_BASE:
+            uart10_msg = NULL;
+            break;
+        default:
+            break;
+        }
+        return UART_ERROR;
+    }
+
     return UART_OK;
 }
 

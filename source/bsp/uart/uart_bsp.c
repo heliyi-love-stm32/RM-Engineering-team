@@ -14,22 +14,98 @@
 static uint8_t uart7_rx_shadow[512];
 static uint8_t uart1_rx_shadow[512];
 
+/* UART5 用中断接收。收满、过载或错误后先丢弃到下一个 IDLE 边界。 */
+static uint8_t uart5_discard_until_idle;
+static volatile uint8_t uart5_restart_pending;
+
+static void uart5_invalidate(void)
+{
+	if (uart5_rx_hook != NULL)
+	{
+		uart5_rx_hook(NULL, 0U);
+	}
+}
+
+void uart5_defer_restart(void)
+{
+	uart5_discard_until_idle = 1U;
+	uart5_restart_pending = 1U;
+	uart5_invalidate();
+}
+
+static void uart5_restart(void)
+{
+	uart_msg_t *rx = uart5_msg->rx_msg;
+	if (HAL_UARTEx_ReceiveToIdle_IT(rx->huart, rx->pBuffer, rx->Len) != HAL_OK)
+	{
+		uart5_defer_restart();
+	}
+}
+
+/* PE/FE/NE 时 HAL 仍可能处于 BUSY_RX。中止仅接收方向，清错误并冲掉残字节。 */
+static void uart5_recover(void)
+{
+	uart5_discard_until_idle = 1U;
+	uart5_invalidate();
+	if (uart_rx_cheak(uart5_msg) != UART_OK)
+	{
+		return;
+	}
+	uart5_restart_pending = (HAL_UART_AbortReceive(uart5_msg->rx_msg->huart) != HAL_OK);
+	if (uart5_restart_pending == 0U)
+	{
+		uart5_restart();
+	}
+}
+
+void uart5_rx_service(void)
+{
+	if (uart5_restart_pending != 0U)
+	{
+		uint32_t interrupt_state = __get_PRIMASK();
+		__disable_irq();
+		if (uart5_restart_pending != 0U)
+		{
+			uart5_recover();
+		}
+		__set_PRIMASK(interrupt_state);
+	}
+}
+
 void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
 {
 	switch ((unsigned long)huart->Instance)
 	{
 	case (unsigned long)UART5_BASE:
-		uart_rx_cheak(uart5_msg);
-		uart5_msg->rx_msg->Len = Size;
-		HAL_UARTEx_ReceiveToIdle_IT(uart5_msg->rx_msg->huart, uart5_msg->rx_msg->pBuffer, uart5_msg->rx_msg->Len * 2);
-		uart5_msg->count++;
-		uart5_msg->time = 0;
-		if (uart5_rx_hook != NULL)
+	{
+		if (uart_rx_cheak(uart5_msg) != UART_OK)
 		{
-			uart5_rx_hook(uart5_msg->rx_msg->pBuffer, Size); // 添加钩子函数调用
+			uart5_invalidate();
+			break;
 		}
-
+		uart_msg_t *rx = uart5_msg->rx_msg;
+		if ((HAL_UARTEx_GetRxEventType(huart) != HAL_UART_RXEVENT_IDLE) ||
+		    (huart->ErrorCode != HAL_UART_ERROR_NONE) || (Size >= rx->Len))
+		{
+			/* 满缓冲并非帧尾，后续即使正好剩 18 字节也不能独立解码。 */
+			uart5_discard_until_idle = 1U;
+			uart5_invalidate();
+		}
+		else if (uart5_discard_until_idle != 0U)
+		{
+			uart5_discard_until_idle = 0U;
+			uart5_invalidate();
+		}
+		else if (uart5_rx_hook != NULL)
+		{
+			/* 非 DMA 接收，钩子先取走数据再重开中断，避免缓冲被复用。 */
+			uart5_msg->count++;
+			uart5_msg->time = 0U;
+			uart5_rx_hook(rx->pBuffer, Size);
+		}
+		uart5_restart();
 		break;
+	}
 	case (unsigned long)UART7_BASE:
 	{
 		uint16_t copy_size = Size;
@@ -115,8 +191,7 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 	switch ((unsigned long)huart->Instance)
 	{
 	case (unsigned long)UART5_BASE:
-		uart_rx_cheak(uart5_msg);
-		HAL_UARTEx_ReceiveToIdle_IT(uart5_msg->rx_msg->huart, uart5_msg->rx_msg->pBuffer, uart5_msg->rx_msg->Len * 2);
+		uart5_recover();
 		break;
 	case (unsigned long)UART7_BASE:
 		uart_rx_cheak(uart7_msg);

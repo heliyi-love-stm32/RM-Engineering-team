@@ -52,35 +52,35 @@ void Motor_DM_Refresh(DM_motor_t *motor)
 ************************************************************************
 * @brief:      	Motor_DM_Enable: 电机使能函数
 * @param[in]:   motor: 		指向DM_motor_t结构体的指针，用于指定电机
-* @retval:     	void
+* @retval:     	CAN_OK 表示入队，需另行检查电机反馈
 * @details:    	通过CAN总线向电机发送使能命令
 ************************************************************************
 **/
-void Motor_DM_Enable(DM_motor_t *motor)
+can_status_t Motor_DM_Enable(DM_motor_t *motor)
 {
     // 使能电机
     memcpy(motor->can_cfg.data, Data_Enable, 8);
 
     motor->can_cfg.len = FDCAN_DLC_BYTES_8;
 
-    can_msg_send_classical(&motor->can_cfg);
+    return can_msg_send_classical(&motor->can_cfg);
 }
 
 /**
 ************************************************************************
 * @brief:      	Motor_DM_Disable: 电机失能函数
 * @param[in]:   motor: 		指向DM_motor_t结构体的指针，用于指定电机
-* @retval:     	void
+* @retval:     	CAN_OK 表示入队，需另行检查电机反馈
 * @details:    	通过CAN总线向电机发送失能命令
 ************************************************************************
 **/
-void Motor_DM_Disable(DM_motor_t *motor)
+can_status_t Motor_DM_Disable(DM_motor_t *motor)
 {
     // 失能电机
     memcpy(motor->can_cfg.data, Data_Failure, 8);
     motor->can_cfg.len = FDCAN_DLC_BYTES_8;
 
-    can_msg_send_classical(&motor->can_cfg);
+    return can_msg_send_stop(&motor->can_cfg);
 }
 
 /**
@@ -128,15 +128,16 @@ void Motor_DM_Clear_Error(DM_motor_t *motor)
 **/
 void Speed_CtrlMotorDM(DM_motor_t *motor, float vel)
 {
-    motor->can_cfg.id += SPD_MODE;
+    uint32_t origin_id = motor->can_cfg.id;
+    motor->can_cfg.id = origin_id + SPD_MODE;
     uint8_t *vbuf;
     vbuf = (uint8_t *)&vel;
-    motor->can_cfg.id = motor->can_cfg.id;
 
     memcpy(motor->can_cfg.data, vbuf, 4);
     motor->can_cfg.len = FDCAN_DLC_BYTES_4;
 
     can_msg_send_classical(&motor->can_cfg);
+    motor->can_cfg.id = origin_id;
 }
 
 /**
@@ -146,7 +147,7 @@ void Speed_CtrlMotorDM(DM_motor_t *motor, float vel)
  * @param  _pos   位置给定
  * @param  _vel   速度给定
  */
-void PosSpeed_CtrlMotorDM(DM_motor_t *motor, float _pos, float _vel)
+can_status_t PosSpeed_CtrlMotorDM(DM_motor_t *motor, float _pos, float _vel)
 {
     uint32_t origin_id = motor->can_cfg.id;
     motor->can_cfg.id+=POS_MODE;
@@ -158,8 +159,9 @@ void PosSpeed_CtrlMotorDM(DM_motor_t *motor, float _pos, float _vel)
     memcpy(motor->can_cfg.data + 4, vbuf, 4);
     motor->can_cfg.len = FDCAN_DLC_BYTES_8;
 
-    can_msg_send_classical(&motor->can_cfg);
+    can_status_t status = can_msg_send_classical(&motor->can_cfg);
     motor->can_cfg.id = origin_id;
+    return status;
 }
 
 /**
@@ -172,11 +174,11 @@ void PosSpeed_CtrlMotorDM(DM_motor_t *motor, float _pos, float _vel)
 * @param[in]:   kp:				位置比例系数
 * @param[in]:   kd:				位置微分系数
 * @param[in]:   torq:			转矩给定值
-* @retval:     	void
+* @retval:     	CAN_OK 表示入队
 * @details:    	通过CAN总线向电机发送MIT模式下的控制帧。
 ************************************************************************
 **/
-void MIT_CtrlMotorDM(DM_motor_t *motor, float pos, float vel, float kp, float kd, float tor)
+can_status_t MIT_CtrlMotorDM(DM_motor_t *motor, float pos, float vel, float kp, float kd, float tor)
 {
     motor->can_cfg.id += MIT_MODE;
     uint16_t pos_tmp, vel_tmp, kp_tmp, kd_tmp, tor_tmp;
@@ -198,5 +200,5 @@ void MIT_CtrlMotorDM(DM_motor_t *motor, float pos, float vel, float kp, float kd
 
     motor->can_cfg.len = FDCAN_DLC_BYTES_8;
 
-    can_msg_send_classical(&motor->can_cfg);
+    return can_msg_send_classical(&motor->can_cfg);
 }

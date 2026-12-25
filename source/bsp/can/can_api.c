@@ -146,92 +146,224 @@ can_status_t can_msg_del_item(can_port_t port, uint32_t id)
     return CAN_MSG_NOT_FOUND;  // 未找到匹配消息项，返回消息未找到状态
 }
 
-/**
- * @brief 发送经典CAN格式的消息。
- * 
- * 根据指定的CAN端口，发送经典CAN格式的消息。如果端口无效或消息指针为空，则返回相应的错误状态。
- * 
- * @param msg 要发送的经典CAN格式消息。
- * @return can_status_t 返回操作状态，成功返回CAN_OK，失败返回相应的错误码。
- */
+/* 总线诊断和电机收发都在同一个控制任务中执行。 */
+#define CAN_RECOVERY_RETRY_MS 100U
+#define CAN_RECOVERY_STABLE_MS 20U
+
+typedef struct
+{
+    uint32_t last_attempt;
+    uint32_t normal_since;
+    uint8_t checking;
+} can_recovery_t;
+
+static FDCAN_HandleTypeDef *const can_handle[] = {&hfdcan1, &hfdcan2, &hfdcan3};
+static can_recovery_t recovery[3];
+volatile can_bus_diagnostics_t Can_Bus_Diagnostics[3];
+volatile uint32_t Can_Invalid_Tx_Count;
+
+/* 发送前也检查一次状态，以免在两个任务周期之间向已离线的 FIFO 继续积压指令。 */
+static uint32_t Can_Bus_Sample(can_port_t port)
+{
+    FDCAN_HandleTypeDef *bus = can_handle[port];
+    volatile can_bus_diagnostics_t *diag = &Can_Bus_Diagnostics[port];
+    FDCAN_ProtocolStatusTypeDef status;
+    uint32_t fault = 0U;
+
+    if ((HAL_FDCAN_GetState(bus) != HAL_FDCAN_STATE_BUSY) ||
+        !__HAL_FDCAN_GET_IT_SOURCE(bus, FDCAN_IT_RX_FIFO0_NEW_MESSAGE) ||
+        (HAL_FDCAN_GetProtocolStatus(bus, &status) != HAL_OK))
+    {
+        fault = CAN_FAULT_CONTROLLER;
+    }
+    else
+    {
+        diag->bus_off = status.BusOff;
+        diag->error_passive = status.ErrorPassive;
+        diag->warning = status.Warning;
+        /* 读取 PSR 会复位 LEC，保留上次有效结果供 Watch 查看。 */
+        if (status.LastErrorCode != FDCAN_PROTOCOL_ERROR_NO_CHANGE)
+            diag->last_error_code = status.LastErrorCode;
+        if (status.BusOff)
+            fault |= CAN_FAULT_BUS_OFF;
+        if (status.ErrorPassive)
+            fault |= CAN_FAULT_ERROR_PASSIVE;
+    }
+
+    if (fault != 0U)
+    {
+        if (diag->fault_flags == 0U)
+        {
+            diag->fault_count++;
+            recovery[port].last_attempt = HAL_GetTick();
+            /* 取消故障前积压的运动指令，之后只允许停车帧。 */
+            if ((HAL_FDCAN_GetState(bus) == HAL_FDCAN_STATE_BUSY) &&
+                (HAL_FDCAN_AbortTxRequest(bus, UINT32_MAX) != HAL_OK))
+            {
+                diag->last_hal_error = HAL_FDCAN_GetError(bus);
+                fault |= CAN_FAULT_CONTROLLER;
+            }
+        }
+        recovery[port].checking = 0U;
+        diag->fault_flags |= fault;
+    }
+    return fault;
+}
+
+uint8_t Can_Bus_Healthy(can_port_t port)
+{
+    return ((unsigned)port <= CAN3_PORT) && (Can_Bus_Diagnostics[port].fault_flags == 0U);
+}
+
+/* HAL Stop 进入 INIT/CCE 清空旧请求，重启前再次检查待发送位。 */
+static HAL_StatusTypeDef Can_Bus_Restart(FDCAN_HandleTypeDef *bus)
+{
+    if ((HAL_FDCAN_GetState(bus) == HAL_FDCAN_STATE_BUSY) &&
+        (HAL_FDCAN_Stop(bus) != HAL_OK))
+        return HAL_ERROR;
+
+    if ((HAL_FDCAN_GetState(bus) != HAL_FDCAN_STATE_READY) ||
+        HAL_FDCAN_IsTxBufferMessagePending(bus, UINT32_MAX) ||
+        (HAL_FDCAN_ActivateNotification(bus, FDCAN_IT_RX_FIFO0_NEW_MESSAGE, 0U) != HAL_OK))
+        return HAL_ERROR;
+
+    return HAL_FDCAN_Start(bus);
+}
+
+void Can_Bus_Service(can_port_t port, uint8_t allow_recovery)
+{
+    if ((unsigned)port > CAN3_PORT)
+        return;
+
+    FDCAN_HandleTypeDef *bus = can_handle[port];
+    volatile can_bus_diagnostics_t *diag = &Can_Bus_Diagnostics[port];
+    can_recovery_t *state = &recovery[port];
+    uint32_t now = HAL_GetTick();
+    uint32_t fault = Can_Bus_Sample(port);
+    FDCAN_ErrorCountersTypeDef counters;
+    diag->tx_free = HAL_FDCAN_GetTxFifoFreeLevel(bus);
+    if (HAL_FDCAN_GetErrorCounters(bus, &counters) == HAL_OK)
+    {
+        diag->tx_error_count = counters.TxErrorCnt;
+        diag->rx_error_count = counters.RxErrorCnt;
+    }
+
+    if ((diag->fault_flags == 0U) || !allow_recovery)
+    {
+        state->checking = 0U;
+        return;
+    }
+    if (fault != 0U)
+    {
+        /* ErrorPassive 时保持接收并允许重发停车帧，使错误计数自然回落。 */
+        if (((fault & (CAN_FAULT_BUS_OFF | CAN_FAULT_CONTROLLER)) != 0U) &&
+            ((now - state->last_attempt) >= CAN_RECOVERY_RETRY_MS))
+        {
+            state->last_attempt = now;
+            diag->recovery_attempts++;
+            if (Can_Bus_Restart(bus) != HAL_OK)
+            {
+                diag->fault_flags |= CAN_FAULT_CONTROLLER;
+                diag->last_hal_error = HAL_FDCAN_GetError(bus);
+            }
+        }
+        return;
+    }
+
+    /* HAL_Start 成功并不代表已恢复。安全许可和正常状态均须连续保持。 */
+    if (!state->checking)
+    {
+        state->normal_since = now;
+        state->checking = 1U;
+    }
+    else if ((now - state->normal_since) >= CAN_RECOVERY_STABLE_MS)
+    {
+        diag->fault_flags = 0U;
+        diag->recovery_count++;
+        state->checking = 0U;
+    }
+}
+
+typedef enum
+{
+    CAN_SEND_STANDARD,
+    CAN_SEND_STOP,
+    CAN_SEND_EXTENDED,
+    CAN_SEND_FD
+} can_send_kind_t;
+
+/* 所有调用共用这一处统计。HAL 成功表示已排入硬件 FIFO，不能据此判断电机已停。 */
+static can_status_t Can_Send(can_msg_t *msg, can_send_kind_t kind)
+{
+    if ((msg == NULL) || (msg->port > CAN3_PORT))
+    {
+        Can_Invalid_Tx_Count++;
+        return (msg == NULL) ? CAN_MSG_ERROR : CAN_PORT_ERROR;
+    }
+
+    can_port_t port = (can_port_t)msg->port;
+    FDCAN_HandleTypeDef *bus = can_handle[port];
+    volatile can_bus_diagnostics_t *diag = &Can_Bus_Diagnostics[port];
+    can_status_t result = CAN_OK;
+    uint32_t fault = Can_Bus_Sample(port);
+    if ((msg->len > sizeof(msg->data)) ||
+        (msg->id > ((kind == CAN_SEND_EXTENDED) ? 0x1FFFFFFFU : 0x7FFU)))
+    {
+        result = CAN_MSG_ERROR;
+    }
+    else if (((fault & (CAN_FAULT_BUS_OFF | CAN_FAULT_CONTROLLER)) != 0U) ||
+             ((kind != CAN_SEND_STOP) && !Can_Bus_Healthy(port)))
+    {
+        diag->tx_blocked++;
+        result = CAN_BUS_FAULT;
+    }
+    else
+    {
+        HAL_StatusTypeDef status;
+        if (kind == CAN_SEND_EXTENDED)
+            status = fdcanx_send_data_ext(bus, msg->id, msg->data, msg->len);
+        else if (kind == CAN_SEND_FD)
+            status = fdcanx_send_data_fd(bus, msg->id, msg->data, msg->len);
+        else
+            status = fdcanx_send_data(bus, msg->id, msg->data, msg->len);
+
+        diag->last_hal_status = status;
+        if (status != HAL_OK)
+        {
+            diag->last_hal_error = HAL_FDCAN_GetError(bus);
+            switch (status)
+            {
+            case HAL_BUSY:    result = CAN_TX_BUSY;    break;
+            case HAL_TIMEOUT: result = CAN_TX_TIMEOUT; break;
+            default:          result = CAN_TX_ERROR;   break;
+            }
+        }
+    }
+
+    diag->last_tx_status = result;
+    if (result == CAN_OK)
+        diag->tx_enqueued++;
+    else
+        diag->tx_failed++;
+    return result;
+}
+
 can_status_t can_msg_send_classical(can_msg_t *msg)
 {
-    if (msg == NULL)
-        return CAN_MSG_ERROR;  // 如果消息指针为空，返回错误状态
-
-    switch (msg->port)
-    {
-    case CAN1_PORT:
-        fdcanx_send_data(&hfdcan1, msg->id, msg->data, msg->len);  // 使用fdcanx_send_data发送CAN1端口的消息
-        break;
-    case CAN2_PORT:
-        fdcanx_send_data(&hfdcan2, msg->id, msg->data, msg->len);  // 使用fdcanx_send_data发送CAN2端口的消息
-        break;
-    case CAN3_PORT:
-        fdcanx_send_data(&hfdcan3, msg->id, msg->data, msg->len);  // 使用fdcanx_send_data发送CAN3端口的消息
-        break;
-    default:
-        return CAN_PORT_ERROR;  // 如果端口未知，返回端口错误状态
-    }    
-    return CAN_OK;  // 成功发送消息，返回OK状态
+    return Can_Send(msg, CAN_SEND_STANDARD);
 }
 
-/**
- * @brief 发送扩展CAN格式的消息。
- * 
- * 根据指定的CAN端口，发送扩展CAN格式的消息。如果端口无效或消息指针为空，则返回相应的错误状态。
- * 
- * @param msg 要发送的扩展CAN格式消息。
- * @return can_status_t 返回操作状态，成功返回CAN_OK，失败返回相应的错误码。
- */
+can_status_t can_msg_send_stop(can_msg_t *msg)
+{
+    return Can_Send(msg, CAN_SEND_STOP);
+}
+
 can_status_t can_msg_send_extended(can_msg_t *msg)
 {
-    if (msg == NULL)
-        return CAN_MSG_ERROR;  // 如果消息指针为空，返回错误状态
-
-    switch (msg->port)
-    {
-    case CAN1_PORT:
-        fdcanx_send_data_ext(&hfdcan1, msg->id, msg->data, msg->len);  // 使用fdcanx_send_data_ext发送CAN1端口的消息
-        break;
-    case CAN2_PORT:
-        fdcanx_send_data_ext(&hfdcan2, msg->id, msg->data, msg->len);  // 使用fdcanx_send_data_ext发送CAN2端口的消息
-        break;
-    case CAN3_PORT:
-        fdcanx_send_data_ext(&hfdcan3, msg->id, msg->data, msg->len);  // 使用fdcanx_send_data_ext发送CAN3端口的消息
-        break;
-    default:
-        return CAN_PORT_ERROR;  // 如果端口未知，返回端口错误状态
-    }    
-    return CAN_OK;  // 成功发送消息，返回OK状态
+    return Can_Send(msg, CAN_SEND_EXTENDED);
 }
 
-/**
- * @brief 发送CAN FD格式的消息。
- * 
- * 根据指定的CAN端口，发送CAN FD格式的消息。如果端口无效或消息指针为空，则返回相应的错误状态。
- * 
- * @param msg 要发送的CAN FD格式消息。
- * @return can_status_t 返回操作状态，成功返回CAN_OK，失败返回相应的错误码。
- */
 can_status_t can_msg_send_fd(can_msg_t *msg)
 {
-    if (msg == NULL)
-        return CAN_MSG_ERROR;  // 如果消息指针为空，返回错误状态
-
-    switch (msg->port)
-    {
-    case CAN1_PORT:
-        fdcanx_send_data_fd(&hfdcan1, msg->id, msg->data, msg->len);  // 使用fdcanx_send_data_fd发送CAN1端口的消息
-        break;
-    case CAN2_PORT:
-        fdcanx_send_data_fd(&hfdcan2, msg->id, msg->data, msg->len);  // 使用fdcanx_send_data_fd发送CAN2端口的消息
-        break;
-    case CAN3_PORT:    
-        fdcanx_send_data_fd(&hfdcan3, msg->id, msg->data, msg->len);  // 使用fdcanx_send_data_fd发送CAN3端口的消息
-        break;
-    default:
-        return CAN_PORT_ERROR;  // 如果端口未知，返回端口错误状态
-    }    
-    return CAN_OK;  // 成功发送消息，返回OK状态
+    return Can_Send(msg, CAN_SEND_FD);
 }

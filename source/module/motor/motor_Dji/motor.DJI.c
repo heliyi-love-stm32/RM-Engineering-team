@@ -12,7 +12,7 @@
  * @param v3 3号电机电压或电流
  * @param v4 4号电机电压或电流
  */
-void set_motor_parameter(DJI_motor_t *msg, int16_t v1, int16_t v2, int16_t v3, int16_t v4)
+can_status_t set_motor_parameter(DJI_motor_t *msg, int16_t v1, int16_t v2, int16_t v3, int16_t v4)
 {
 	msg->can_cfg.len = FDCAN_DLC_BYTES_8;
 	msg->can_cfg.data[0] = v1 >> 8;
@@ -24,7 +24,11 @@ void set_motor_parameter(DJI_motor_t *msg, int16_t v1, int16_t v2, int16_t v3, i
 	msg->can_cfg.data[6] = v4 >> 8;
 	msg->can_cfg.data[7] = v4; // 完善数据帧
 
-	can_msg_send_classical(&msg->can_cfg);
+	if ((v1 == 0) && (v2 == 0) && (v3 == 0) && (v4 == 0))
+	{
+		return can_msg_send_stop(&msg->can_cfg);
+	}
+	return can_msg_send_classical(&msg->can_cfg);
 }
 
 /**

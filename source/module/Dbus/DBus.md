@@ -4,12 +4,15 @@
 
 ```C
 {
-    void DBus_Init(void)
+    if (DBus_Init() == 0U)
+    {
+        Error_Handler();
+    }
 
-    // 开始无限循环，持续接收数据
+    // 开始无限循环，持续刷新遥控器数据
     while (1)
     {
-         DBus_Refresh();
+        DBus_Refresh();
     }
 }
 

@@ -13,7 +13,7 @@ typedef struct
 typedef struct
 {
     uart_msg_t *rx_msg;
-    uint32_t count; //接收计数
+    volatile uint32_t count; //接收计数
     uint16_t time; //超时时间
 }uart_rx_t;
 
@@ -21,7 +21,8 @@ typedef enum
 {
     UART_OK = 0,
     UART_ERROR,
-    UART_TIMEOUT
+    UART_TIMEOUT,
+    UART_RX_PENDING
 }uart_status_t;
 
 extern uart_rx_t* uart5_msg;
@@ -41,6 +42,9 @@ extern void (*uart10_rx_hook)(uint8_t *pData, uint32_t size);
 uart_status_t uart_rx_cheak(uart_rx_t *uart_rx_msg);
 uart_status_t uart_msg_cheak(uart_msg_t *rx_msg);
 uart_status_t uart_rx_init(uart_rx_t* uart_rx_msg);
+/* UART5 接收出错时以 (NULL, 0) 通知钩子。任务周期调用，补偿重启失败。 */
+void uart5_rx_service(void);
+void uart5_defer_restart(void);
 
 uart_status_t uart_reg_cheak(uart_rx_t *uart_rx_msg);
 uart_status_t uart_tx_send_IT(uart_msg_t *uart_msg);

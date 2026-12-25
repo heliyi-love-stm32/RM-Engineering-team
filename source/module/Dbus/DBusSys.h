@@ -8,6 +8,7 @@
 
 #define DBUS_BUFF_SIZE	18
 #define Remoter_CHMAX 660
+#define DBUS_STICK_DEADZONE 30
 
 typedef struct 
 {
@@ -25,8 +26,15 @@ typedef struct
 }rc_info_t;
 
 void get_dr16_data(rc_info_t *rc, uint8_t buff[]);
-void DBus_Init(void);
-void DBus_Refresh(void );
+uint8_t DBus_Init(void);
+void DBus_Refresh(void);
+uint8_t DBus_Is_Connected(void);
+/* 左拨杆连续三帧确认后的档位。启动未确认、异常或失联时返回 0。 */
+uint8_t DBus_Stable_Switch(void);
+/* 在线且右摇杆两轴连续三个有效帧均在死区内。 */
+uint8_t DBus_Sticks_Centered(void);
+/* 本次 Refresh 消费了新到达且通过多帧确认的遥控帧。 */
+uint8_t DBus_New_Confirmation(void);
 
 extern rc_info_t remoter;
 

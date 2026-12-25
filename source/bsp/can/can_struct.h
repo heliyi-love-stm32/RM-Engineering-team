@@ -33,6 +33,10 @@ typedef enum
     CAN_MSG_ERROR = 3,
     CAN_MSG_REPEAT = 4,
     CAN_MSG_NOT_FOUND = 5,
+    CAN_TX_ERROR = 6,   // HAL 未能入队
+    CAN_BUS_FAULT = 7,  // 总线故障，禁止入队
+    CAN_TX_BUSY = 8,
+    CAN_TX_TIMEOUT = 9,
 
 } can_status_t;
 

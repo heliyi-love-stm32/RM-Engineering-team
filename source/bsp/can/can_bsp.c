@@ -40,7 +40,7 @@ void can_filter_init(void)
 	fdcan1_filter.FilterType = FDCAN_FILTER_RANGE;		  // 允许接收两个ID之间
 	fdcan1_filter.FilterConfig = FDCAN_FILTER_TO_RXFIFO0; // 过滤器0关联到FIFO0
 	fdcan1_filter.FilterID1 = 0x000;
-	fdcan1_filter.FilterID2 = 0xFFF;
+	fdcan1_filter.FilterID2 = 0x7FF;
 	HAL_FDCAN_ConfigFilter(&hfdcan1, &fdcan1_filter);
 	HAL_FDCAN_ConfigGlobalFilter(&hfdcan1, FDCAN_REJECT, FDCAN_REJECT, FDCAN_FILTER_REMOTE, FDCAN_FILTER_REMOTE);
 	HAL_FDCAN_ConfigFifoWatermark(&hfdcan1, FDCAN_CFG_RX_FIFO0, 1);
@@ -48,22 +48,22 @@ void can_filter_init(void)
 	FDCAN_FilterTypeDef fdcan2_filter;
 
 	fdcan2_filter.IdType = FDCAN_STANDARD_ID;			  // 标准ID
-	fdcan2_filter.FilterIndex = 14;						  // 滤波器索引
+	fdcan2_filter.FilterIndex = 0;						  // 每个实例仅分配一个标准滤波器
 	fdcan2_filter.FilterType = FDCAN_FILTER_RANGE;		  // 允许接收两个ID之间
 	fdcan2_filter.FilterConfig = FDCAN_FILTER_TO_RXFIFO0; // 过滤器0关联到FIFO0
 	fdcan2_filter.FilterID1 = 0x000;
-	fdcan2_filter.FilterID2 = 0xFFF;
+	fdcan2_filter.FilterID2 = 0x7FF;
 	HAL_FDCAN_ConfigFilter(&hfdcan2, &fdcan2_filter);
 	// HAL_FDCAN_ConfigGlobalFilter(&hfdcan2, FDCAN_REJECT, FDCAN_REJECT, FDCAN_FILTER_REMOTE, FDCAN_FILTER_REMOTE);
 	HAL_FDCAN_ConfigFifoWatermark(&hfdcan2, FDCAN_CFG_RX_FIFO0, 1);
 
 	FDCAN_FilterTypeDef fdcan3_filter;
 	fdcan3_filter.IdType = FDCAN_STANDARD_ID;			  // 标准ID
-	fdcan3_filter.FilterIndex = 18;						  // 滤波器索引
+	fdcan3_filter.FilterIndex = 0;						  // 每个实例仅分配一个标准滤波器
 	fdcan3_filter.FilterType = FDCAN_FILTER_RANGE;		  // 允许接收两个ID之间
 	fdcan3_filter.FilterConfig = FDCAN_FILTER_TO_RXFIFO0; // 过滤器0关联到FIFO0
 	fdcan3_filter.FilterID1 = 0x000;
-	fdcan3_filter.FilterID2 = 0xFFF;
+	fdcan3_filter.FilterID2 = 0x7FF;
 	HAL_FDCAN_ConfigFilter(&hfdcan3, &fdcan3_filter);
 	// HAL_FDCAN_ConfigGlobalFilter(&hfdcan3, FDCAN_REJECT, FDCAN_REJECT, FDCAN_FILTER_REMOTE, FDCAN_FILTER_REMOTE);
 	HAL_FDCAN_ConfigFifoWatermark(&hfdcan3, FDCAN_CFG_RX_FIFO0, 1);
@@ -79,7 +79,7 @@ void can_filter_init(void)
 * @details:    	发送数据
 ************************************************************************
 **/
-uint8_t fdcanx_send_data(FDCAN_HandleTypeDef *hfdcan, uint16_t id, uint8_t *data, uint32_t len)
+HAL_StatusTypeDef fdcanx_send_data(FDCAN_HandleTypeDef *hfdcan, uint16_t id, uint8_t *data, uint32_t len)
 {
 	FDCAN_TxHeaderTypeDef TxHeader;
 
@@ -93,9 +93,7 @@ uint8_t fdcanx_send_data(FDCAN_HandleTypeDef *hfdcan, uint16_t id, uint8_t *data
 	TxHeader.TxEventFifoControl = FDCAN_NO_TX_EVENTS; // 用于发送事件FIFO控制, 不存储
 	TxHeader.MessageMarker = 0x00;					  // 用于复制到TX EVENT FIFO的消息Maker来识别消息状态，范围0到0xFF
 
-	if (HAL_FDCAN_AddMessageToTxFifoQ(hfdcan, &TxHeader, data) != HAL_OK)
-		return 1; // 发送
-	return 0;
+	return HAL_FDCAN_AddMessageToTxFifoQ(hfdcan, &TxHeader, data);
 }
 
 /**
@@ -105,10 +103,10 @@ uint8_t fdcanx_send_data(FDCAN_HandleTypeDef *hfdcan, uint16_t id, uint8_t *data
  * @param id 		id：CAN设备ID
  * @param data 		data：发送的数据
  * @param len 		len：发送的数据长度 用Drivers\STM32H7xx_HAL_Driver\Inc\stm32h7xx_hal_fdcan.h第967行的宏定义！！
- * @return uint8_t 
+ * @return HAL_StatusTypeDef
  * @details:    	发送数据
  */
-uint8_t fdcanx_send_data_ext(FDCAN_HandleTypeDef *hfdcan, uint16_t id, uint8_t *data, uint32_t len)
+HAL_StatusTypeDef fdcanx_send_data_ext(FDCAN_HandleTypeDef *hfdcan, uint32_t id, uint8_t *data, uint32_t len)
 {
 	FDCAN_TxHeaderTypeDef TxHeader;
 
@@ -122,12 +120,10 @@ uint8_t fdcanx_send_data_ext(FDCAN_HandleTypeDef *hfdcan, uint16_t id, uint8_t *
 	TxHeader.TxEventFifoControl = FDCAN_NO_TX_EVENTS; // 用于发送事件FIFO控制, 不存储
 	TxHeader.MessageMarker = 0x00;					  // 用于复制到TX EVENT FIFO的消息Maker来识别消息状态，范围0到0xFF
 
-	if (HAL_FDCAN_AddMessageToTxFifoQ(hfdcan, &TxHeader, data) != HAL_OK)
-		return 1; // 发送
-	return 0;
+	return HAL_FDCAN_AddMessageToTxFifoQ(hfdcan, &TxHeader, data);
 }
 
-uint8_t fdcanx_send_data_fd(FDCAN_HandleTypeDef *hfdcan, uint16_t id, uint8_t *data, uint32_t len)
+HAL_StatusTypeDef fdcanx_send_data_fd(FDCAN_HandleTypeDef *hfdcan, uint16_t id, uint8_t *data, uint32_t len)
 {
 	FDCAN_TxHeaderTypeDef TxHeader;
 
@@ -141,9 +137,7 @@ uint8_t fdcanx_send_data_fd(FDCAN_HandleTypeDef *hfdcan, uint16_t id, uint8_t *d
 	TxHeader.TxEventFifoControl = FDCAN_NO_TX_EVENTS; // 用于发送事件FIFO控制, 不存储
 	TxHeader.MessageMarker = 0x00;					  // 用于复制到TX EVENT FIFO的消息Maker来识别消息状态，范围0到0xFF
 
-	if (HAL_FDCAN_AddMessageToTxFifoQ(hfdcan, &TxHeader, data) != HAL_OK)
-		return 1; // 发送
-	return 0;
+	return HAL_FDCAN_AddMessageToTxFifoQ(hfdcan, &TxHeader, data);
 }
 
 /**
@@ -159,8 +153,15 @@ FDCAN_RxHeaderTypeDef fdcan_RxHeader;
 FDCAN_RxHeaderTypeDef *fdcanx_receive(FDCAN_HandleTypeDef *hfdcan, uint8_t *buf)
 {
 
-	if (HAL_FDCAN_GetRxMessage(hfdcan, FDCAN_RX_FIFO0, &fdcan_RxHeader, buf) != HAL_OK)
-		return NULL; // 接收失败数据
+	/* HAL 按 DLC 查表拷贝，异常 DLC 最大可写 64 字节。先暂存，再校验经典帧。 */
+	uint8_t payload[64];
+	if ((HAL_FDCAN_GetRxMessage(hfdcan, FDCAN_RX_FIFO0, &fdcan_RxHeader, payload) != HAL_OK) ||
+		(fdcan_RxHeader.DataLength > FDCAN_DLC_BYTES_8) ||
+		(fdcan_RxHeader.RxFrameType != FDCAN_DATA_FRAME) ||
+		(fdcan_RxHeader.FDFormat != FDCAN_CLASSIC_CAN) ||
+		(fdcan_RxHeader.IdType != FDCAN_STANDARD_ID))
+		return NULL;
+	memcpy(buf, payload, fdcan_RxHeader.DataLength);
 	return &fdcan_RxHeader;
 }
 /**
