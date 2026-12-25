@@ -47,8 +47,18 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined library search paths
 )
 
-# 查找source目录下的所有*.cpp,*.c源文件,并将文件列表保存到 DIR_LIB_SRCS 变量
-file(GLOB_RECURSE SRC_DIR_LIST "source/*.cpp" "source/*.c")	#遍历获取source/路径下所有的*.cpp和*.c文件列表
+# Only build the tasks used by the chassis board.
+file(GLOB_RECURSE SRC_DIR_LIST CONFIGURE_DEPENDS "source/*.cpp" "source/*.c")
+list(FILTER SRC_DIR_LIST EXCLUDE REGEX "/source/(task|ui)/")
+set(CHASSIS_DIR "${PROJECT_SOURCE_DIR}/source/task/Chassis_Task")
+list(APPEND SRC_DIR_LIST
+    source/task/Remoter.c
+    source/task/imuTempCtrl.c
+    ${CHASSIS_DIR}/task_core/Chassis_Task.c
+    ${CHASSIS_DIR}/chassis_core/chassis_command.c
+    ${CHASSIS_DIR}/motor_control/motor_group.c
+    ${CHASSIS_DIR}/motor_control/wheel_control.c
+)
 #打印SRC_DIR_LIST中列表信息
 message(STATUS "SRC_DIR_LIST = ${SRC_DIR_LIST}")	
 
@@ -97,6 +107,7 @@ message(STATUS "DIR_LIB_SRCS = ${DIR_LIB_SRCS}")
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
+    ${CHASSIS_DIR}/task_core
     ${DIR_LIB_SRCS}
 	Drivers/CMSIS/DSP/Include
 	Drivers/CMSIS/DSP/PrivateInclude

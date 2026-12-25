@@ -3,7 +3,6 @@
 
 #include "DBusSys.h"
 #include "Chassis_Task.h"
-#include "arm_referee.h"
 #include "referee_api.h"
 #include "referee_ui.h"
 #include <stdbool.h>
@@ -25,7 +24,7 @@ const keyboard_t *Referee_GetActiveKeyboard(void)
 }
 
 /**
- * @brief 处理普通按键的上升沿事件并切换底盘、UI 或机械臂功能状态。
+ * @brief 处理普通按键的上升沿事件并切换底盘或 UI 功能状态。
  * @param key ASCII 按键编码。
  * @param ctrl_pressed Ctrl 是否同时按下；普通键分支中仅保留接口一致性。
  */
@@ -94,7 +93,6 @@ void Referee_OnKeyboardKeyPressed(uint8_t key, uint8_t ctrl_pressed)
         //这里写你要执行的操作（V 从 0->1 的瞬间触发）
     }
 
-    Arm_Keyboard_Manager(key);
 }
 
 void Referee_OnKeyboardCtrlKeyPressed(uint8_t key)
@@ -158,12 +156,10 @@ void Referee_OnKeyboardCtrlKeyPressed(uint8_t key)
     {
         //这里写你要执行的操作（Ctrl + B 从 0->1 的瞬间触发）
     }
-    Arm_Keyboard_ctrl_Manager(key);
 }
 
 void Referee_OnKeyboardShiftKeyPressed(uint8_t key)
 {
-    Arm_Keyboard_shift_Manager(key);
     if (key == (uint8_t)'W')
     {
         //这里写你要执行的操作（Shift + W 从 0->1 的瞬间触发）

@@ -7,12 +7,11 @@
 
 /**
  * @brief 工程机器人模式全局变量
- * @note 初始化为DBUS模式，Normal底盘控制，CustomCtrl机械臂控制
+ * @note 初始化为DBUS模式，Normal底盘控制
  *       可通过按键B切换Ctrl_Logic_Mode（DBUS ↔ Keyboard）
  */
 Engineer_Mode_t Engineer_Mode = {
     .Chassis_Ctrl_Mode = CHASSIS_CTRL_MODE_Normal,
-    .Arm_Ctrl_Mode = ARM_CTRL_MODE_CustomCtrl,
     .Ctrl_Logic_Mode = CTRL_LOGIC_MODE_DBUS
 };
 

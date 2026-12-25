@@ -180,9 +180,9 @@ void ui_init_store01(void)
     ui_store01_init_figure(ui_store01_Ungroup_Regetflag_get4, 0U, 1600U, 400U, 5U, 10U, 10U);
 
     ui_store01_init_string(ui_store01_Ungroup_Chas_mode, 3U, 80U, 800U, 3U, 25U, "CHas_mode");
-    ui_store01_init_string(ui_store01_Ungroup_Arm_mode, 3U, 80U, 750U, 3U, 25U, "Arm_Mode");
+    ui_store01_init_string(ui_store01_Ungroup_reserved_label, 3U, 80U, 750U, 3U, 25U, "");
     ui_store01_init_string(ui_store01_Ungroup_Chas_disp, 0U, 320U, 800U, 3U, 25U, "CHas_disp");
-    ui_store01_init_string(ui_store01_Ungroup_arm_disp, 0U, 320U, 750U, 3U, 25U, "arm_disp");
+    ui_store01_init_string(ui_store01_Ungroup_reserved_value, 0U, 320U, 750U, 3U, 25U, "");
     ui_store01_init_string(ui_store01_Ungroup_risg_disp, 0U, 320U, 700U, 3U, 25U, "risg_disp");
     ui_store01_init_string(ui_store01_Ungroup_Orig_disp, 0U, 320U, 650U, 3U, 25U, "orig_disp");
     ui_store01_init_string(ui_store01_Ungroup_Rising_Mode, 3U, 80U, 700U, 3U, 25U, "Risg_mode");

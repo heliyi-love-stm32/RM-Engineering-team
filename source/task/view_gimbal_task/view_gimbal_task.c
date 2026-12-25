@@ -1,10 +1,10 @@
 #include "referee_api.h"
 #include "cmsis_os2.h"
-#include "arm_handle.h"
 #include "servo_drv.h"
 #include <stdbool.h>
 #include <stdint.h>
-#include "arm_debug.h"
+
+static uint8_t yaw_motion, pitch_motion;
 
 extern keyboard_t kb_info;
 uint16_t if_ctrl;
@@ -96,10 +96,8 @@ void View_Gimbal_Task(void *argument){
     key_to_motion();
     keysetZero();
     // temp_handle();
-    #if !SERVO_DEBUG
       view_gimbal_motion_handle(&view_gimbal_yaw, yaw_motion);
       view_gimbal_motion_handle(&view_gimbal_pitch, pitch_motion);
-    #endif
     servo_drive(&view_gimbal_pitch);
     servo_drive(&view_gimbal_yaw);
     servo_limit(&view_gimbal_pitch, 0,180);

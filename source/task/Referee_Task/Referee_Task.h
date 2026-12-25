@@ -10,9 +10,6 @@
 #define CHASSIS_CTRL_MODE_Normal 0
 #define CHASSIS_CTRL_MODE_Rising 1
 #define CHASSIS_CTRL_MODE_Downstairs 2
-#define ARM_CTRL_MODE_CustomCtrl 0
-#define ARM_CTRL_MODE_AutoCtrl 1
-#define ARM_CTRL_MODE_Rising 2
 #define CTRL_LOGIC_MODE_DBUS 0
 #define CTRL_LOGIC_MODE_Keyboard 1
 
@@ -47,7 +44,6 @@ const keyboard_t *Referee_GetActiveKeyboard(void);
 typedef struct
 {
     uint8_t Chassis_Ctrl_Mode;
-    uint8_t Arm_Ctrl_Mode;
     uint8_t Ctrl_Logic_Mode;
 } Engineer_Mode_t;
 

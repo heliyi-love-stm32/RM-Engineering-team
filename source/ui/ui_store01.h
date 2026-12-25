@@ -39,9 +39,9 @@ extern uint8_t ui_store01_max_send_count[45];
 #define ui_store01_Ungroup_Regetflag_get4 ((ui_interface_ellipse_t*)&(ui_store01_now_figures[21]))
 
 #define ui_store01_Ungroup_Chas_mode (&(ui_store01_now_strings[0]))
-#define ui_store01_Ungroup_Arm_mode (&(ui_store01_now_strings[1]))
+#define ui_store01_Ungroup_reserved_label (&(ui_store01_now_strings[1]))
 #define ui_store01_Ungroup_Chas_disp (&(ui_store01_now_strings[2]))
-#define ui_store01_Ungroup_arm_disp (&(ui_store01_now_strings[3]))
+#define ui_store01_Ungroup_reserved_value (&(ui_store01_now_strings[3]))
 #define ui_store01_Ungroup_risg_disp (&(ui_store01_now_strings[4]))
 #define ui_store01_Ungroup_Orig_disp (&(ui_store01_now_strings[5]))
 #define ui_store01_Ungroup_ctrl_disp ui_store01_Ungroup_Orig_disp
@@ -87,9 +87,9 @@ extern uint8_t ui_store01_max_send_count[45];
 #define ui_store01_Ungroup_Regetflag_get4_max_send_count (ui_store01_max_send_count[21])
 
 #define ui_store01_Ungroup_Chas_mode_max_send_count (ui_store01_max_send_count[22])
-#define ui_store01_Ungroup_Arm_mode_max_send_count (ui_store01_max_send_count[23])
+#define ui_store01_Ungroup_reserved_label_max_send_count (ui_store01_max_send_count[23])
 #define ui_store01_Ungroup_Chas_disp_max_send_count (ui_store01_max_send_count[24])
-#define ui_store01_Ungroup_arm_disp_max_send_count (ui_store01_max_send_count[25])
+#define ui_store01_Ungroup_reserved_value_max_send_count (ui_store01_max_send_count[25])
 #define ui_store01_Ungroup_risg_disp_max_send_count (ui_store01_max_send_count[26])
 #define ui_store01_Ungroup_Orig_disp_max_send_count (ui_store01_max_send_count[27])
 #define ui_store01_Ungroup_ctrl_disp_max_send_count ui_store01_Ungroup_Orig_disp_max_send_count
@@ -136,9 +136,9 @@ extern uint8_t ui_store01_max_send_count[45];
 #define ui_store01_Ungroup_Regetflag_get4_dirty (ui_store01_dirty_figure[21])
 
 #define ui_store01_Ungroup_Chas_mode_dirty (ui_store01_dirty_string[0])
-#define ui_store01_Ungroup_Arm_mode_dirty (ui_store01_dirty_string[1])
+#define ui_store01_Ungroup_reserved_label_dirty (ui_store01_dirty_string[1])
 #define ui_store01_Ungroup_Chas_disp_dirty (ui_store01_dirty_string[2])
-#define ui_store01_Ungroup_arm_disp_dirty (ui_store01_dirty_string[3])
+#define ui_store01_Ungroup_reserved_value_dirty (ui_store01_dirty_string[3])
 #define ui_store01_Ungroup_risg_disp_dirty (ui_store01_dirty_string[4])
 #define ui_store01_Ungroup_Orig_disp_dirty (ui_store01_dirty_string[5])
 #define ui_store01_Ungroup_ctrl_disp_dirty ui_store01_Ungroup_Orig_disp_dirty

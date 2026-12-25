@@ -10,7 +10,6 @@
 #include "Chassis_Task.h"
 
 #include "Referee_Task.h"
-#include "arm_state_machine.h"
 #include "chassis_drive.h"
 #include "chassis_yaw_ctrl.h"
 #include "rising_ctrl.h"

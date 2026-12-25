@@ -95,16 +95,16 @@ void ui_init_default() {
     ui_default_Ungroup_Chas_mode->str_length = 9;
     strcpy(ui_default_Ungroup_Chas_mode->string, "CHas_mode");
 
-    ui_default_Ungroup_Arm_mode->figure_type = 7;
-    ui_default_Ungroup_Arm_mode->operate_type = 1;
-    ui_default_Ungroup_Arm_mode->layer = 0;
-    ui_default_Ungroup_Arm_mode->color = 3;
-    ui_default_Ungroup_Arm_mode->start_x = 80;
-    ui_default_Ungroup_Arm_mode->start_y = 750;
-    ui_default_Ungroup_Arm_mode->width = 3;
-    ui_default_Ungroup_Arm_mode->font_size = 25;
-    ui_default_Ungroup_Arm_mode->str_length = 8;
-    strcpy(ui_default_Ungroup_Arm_mode->string, "Arm_Mode");
+    ui_default_Ungroup_reserved_label->figure_type = 7;
+    ui_default_Ungroup_reserved_label->operate_type = 1;
+    ui_default_Ungroup_reserved_label->layer = 0;
+    ui_default_Ungroup_reserved_label->color = 3;
+    ui_default_Ungroup_reserved_label->start_x = 80;
+    ui_default_Ungroup_reserved_label->start_y = 750;
+    ui_default_Ungroup_reserved_label->width = 3;
+    ui_default_Ungroup_reserved_label->font_size = 25;
+    ui_default_Ungroup_reserved_label->str_length = 0;
+    strcpy(ui_default_Ungroup_reserved_label->string, "");
 
     ui_default_Ungroup_Rising_Mode->figure_type = 7;
     ui_default_Ungroup_Rising_Mode->operate_type = 1;

@@ -3,6 +3,12 @@
 本项目为河南科技大学鼎行双创战队电控组基础开发库，用于开发达妙动力MC02开发板。
 更多代码内容参看[代码文档(html)](doc/html/index.html)
 
+## 27 重装底盘专用分支
+
+本分支仅启动三个应用任务。Chassis 每 2 ms 更新四轮控制和航向保持，Remoter 接收 DBUS，IMU_TempCtrl 更新姿态。底盘入口为 [task_core/Chassis_Task.c](source/task/Chassis_Task/task_core/Chassis_Task.c)，同名上层旧入口不参与构建。
+
+CMakeLists.txt 显式列出启用的任务源文件。裁判系统、云台、看门狗和独立调试任务暂时停用。engineer_documents 下的整机方案仅供历史参考。
+
 ## 系统配置
 主要系统配置参数参见[[config.h](source/config.h)]
 
