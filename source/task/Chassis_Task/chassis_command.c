@@ -14,7 +14,8 @@ Chassis_Ctrl_Cmd_s ChassisCommandUpdate(const rc_info_t *remote)
     Chassis_Ctrl_Cmd_s cmd;
     cmd.vx = (float)remote->ch2 / CHASSIS_RC_MAX_VALUE;
     cmd.vy = (float)remote->ch1 / CHASSIS_RC_MAX_VALUE;
-    cmd.wz = (float)remote->ch3 / CHASSIS_RC_MAX_VALUE;
+    // 只反转左摇杆的手动旋转输入，保留自动航向纠偏的符号。
+    cmd.wz = -(float)remote->ch3 / CHASSIS_RC_MAX_VALUE;
     cmd.wz = ChassisHeadingUpdate(cmd, heading.yaw_deg, heading.yaw_rate_dps, valid);
     return cmd;
 }

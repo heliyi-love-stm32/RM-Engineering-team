@@ -82,16 +82,34 @@ int main(void)
     assert(correct_times == 0 && imu_cal_last_reject == CAL_BAD_SAMPLE);
     valid_id = 1;
     sample(10);
-    temperature = 40.5f;
+    temperature = 38.875f;
+    sample(50);
+    assert(!correct_times && !temp_Ticks); // Hold band alone cannot start calibration.
+    temperature = 39.0f;
+    sample(41);
+    assert(correct_times == 1);
+    temperature = 38.5f;
+    sample(1);
+    temperature = 41.5f;
+    sample(1);
+    assert(correct_times == 3);
+    temperature = 41.625f;
     sample(1);
     assert(!correct_times && !temp_Ticks && imu_cal_last_reject == CAL_TEMPERATURE);
 
-    temperature = 40;
+    temperature = 41.125f;
+    sample(50);
+    assert(!correct_times && !temp_Ticks); // Re-enter through the narrow band.
+    temperature = 41.0f;
     gravity = 0;
     sample(12500);
     assert(imu_cal_timeout && !IMU_GetHeading(&heading));
     gravity = 9.81f;
-    sample(5999);
+    // Replay the temperature range seen on the chassis during calibration.
+    for (unsigned i = 0; i < 5999; ++i) {
+        temperature = 39.25f + (i % 4) * 0.125f;
+        sample(1);
+    }
     assert(correct_times == 5999 && attitude_flag == 1 && gyro_correct[2] == 0);
     sample(1);
     assert(!imu_cal_timeout && attitude_flag == 2 && correct_times == 6000);

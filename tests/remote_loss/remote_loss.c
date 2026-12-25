@@ -73,10 +73,10 @@ static void set_motor_parameter(DJI_motor_t *m, int16_t a, int16_t b, int16_t c,
 #include "chassis_command.c"
 #include "chassis.c"
 
-static void receive(int ch2, int sw2, int size)
+static void receive_sticks(int ch2, int ch3, int sw2, int size)
 {
     assert(huart5.RxState == 1);
-    uint64_t bits = 1024ULL | ((uint64_t)(ch2 + 1024) << 11) | (1024ULL << 22) |
+    uint64_t bits = 1024ULL | ((uint64_t)(ch2 + 1024) << 11) | ((uint64_t)(ch3 + 1024) << 22) |
                     (1024ULL << 33) | ((uint64_t)sw2 << 44) | (1ULL << 46);
     memset(rx, 0, 36);
     for (int i = 0; i < 6; ++i) {
@@ -84,6 +84,11 @@ static void receive(int ch2, int sw2, int size)
     }
     huart5.RxState = 0;
     HAL_UARTEx_RxEventCallback(&huart5, size);
+}
+
+static void receive(int ch2, int sw2, int size)
+{
+    receive_sticks(ch2, 0, sw2, size);
 }
 
 static void cycle(int moving)
@@ -124,10 +129,24 @@ int main(void)
     cycle(0);
     DBus_Init();
     cycle(0);
+    for (int direction = -1; direction <= 1; direction += 2) {
+        receive_sticks(0, direction * 660, 1, 18);
+        DBus_Refresh();
+        cycle(1);
+        assert(!heading_locked);
+        for (int i = 0; i < 4; ++i) {
+            assert(output[i] * direction > 0); // Negative yaw command gives positive wheel speeds.
+        }
+    }
+    receive_sticks(0, 660, 2, 18);
+    DBus_Refresh();
+    cycle(0);
     receive(660, 1, 18);
     DBus_Refresh();
     cycle(1);
     assert(heading_locked && output[0] == 15000);
+    Chassis_Ctrl_Cmd_s forward = { .vx = 1.0f };
+    assert(ChassisHeadingUpdate(forward, 2.0f, 0.0f, 1) > 0.0f); // Original heading sign.
     now = 90;
     receive(0, 1, 17);
     DBus_Refresh();

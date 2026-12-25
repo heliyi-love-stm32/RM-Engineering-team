@@ -26,7 +26,8 @@ static const int MAX_OUT = 500;
 #define IMU_BLOCK_SAMPLES      200U
 #define IMU_BIAS_REPORT_MS     12000U
 #define IMU_SAMPLE_GAP_MS      50U
-#define IMU_TEMP_BAND_C        0.5f
+#define IMU_TEMP_ENTER_C       1.0f
+#define IMU_TEMP_HOLD_C        1.5f
 #define IMU_GRAVITY_MPS2       9.8f
 #define IMU_GRAVITY_BAND_MPS2  0.5f
 #define IMU_GYRO_SPAN_RADPS    0.15f
@@ -193,7 +194,9 @@ static void CalibrateGyro(uint8_t valid)
         imu_cal_timeout = 1U;
     }
 
-    if (!valid || fabsf(temp - DES_TEMP) >= IMU_TEMP_BAND_C) {
+    // 预热连续达标后放宽温差，越界清零后必须重新满足较窄的进入条件。
+    const float temp_band = temp_Ticks < IMU_WARM_SAMPLES ? IMU_TEMP_ENTER_C : IMU_TEMP_HOLD_C;
+    if (!valid || fabsf(temp - DES_TEMP) > temp_band) {
         temp_Ticks = 0U;
         RejectCalibration(valid ? CAL_TEMPERATURE : CAL_BAD_SAMPLE);
         return;
