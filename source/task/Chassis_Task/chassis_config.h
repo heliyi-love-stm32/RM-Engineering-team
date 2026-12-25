@@ -7,6 +7,11 @@
 
 #include "can_struct.h"
 
+/* 任务和 DBUS 输入。系统时基为 1 kHz。 */
+#define CHASSIS_TASK_PERIOD_MS 2U
+#define CHASSIS_STOP_POSITION 2U
+#define CHASSIS_RC_MAX_VALUE 660.0f
+
 /** @brief 四个 DJI 3508 轮电机使用的 CAN 端口。 */
 #define CHASSIS_WHEEL_CAN_PORT CAN1_PORT
 /** @brief 四轮分组控制报文 ID，与 Engineer_26 保持一致。 */
@@ -21,9 +26,9 @@
 /** @brief 轮子旋转输入对应的速度比例，单位为 DJI 电机反馈原始速度值。 */
 #define CHASSIS_WHEEL_MAX_ROTATION_RAW 3000.0f
 
-/** @brief 工程机器人底盘最大线速度，单位为 m/s。 */
+/** @brief 单轮目标线速度上限，单位为 m/s。 */
 #define CHASSIS_WHEEL_MAX_LINEAR_SPEED_MPS 3.0f
-/** @brief 工程机器人轮端等效半径，单位为 m。 */
+/** @brief 旧车轮端等效半径，单位为 m。 */
 #define CHASSIS_WHEEL_TRACK_RADIUS_M 0.05f
 /** @brief 工程机器人轮组到旋转中心的等效距离，单位为 m。 */
 #define CHASSIS_WHEEL_STEEL_RADIUS_M 0.15f

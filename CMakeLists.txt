@@ -54,10 +54,11 @@ set(CHASSIS_DIR "${PROJECT_SOURCE_DIR}/source/task/Chassis_Task")
 list(APPEND SRC_DIR_LIST
     source/task/Remoter.c
     source/task/imuTempCtrl.c
-    ${CHASSIS_DIR}/task_core/Chassis_Task.c
-    ${CHASSIS_DIR}/chassis_core/chassis_command.c
-    ${CHASSIS_DIR}/motor_control/motor_group.c
-    ${CHASSIS_DIR}/motor_control/wheel_control.c
+    ${CHASSIS_DIR}/chassis.c
+    ${CHASSIS_DIR}/chassis_command.c
+    ${CHASSIS_DIR}/chassis_heading.c
+    ${CHASSIS_DIR}/chassis_motion.c
+    ${CHASSIS_DIR}/chassis_motor.c
 )
 #打印SRC_DIR_LIST中列表信息
 message(STATUS "SRC_DIR_LIST = ${SRC_DIR_LIST}")	
@@ -107,7 +108,7 @@ message(STATUS "DIR_LIB_SRCS = ${DIR_LIB_SRCS}")
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
-    ${CHASSIS_DIR}/task_core
+    ${CHASSIS_DIR}
     ${DIR_LIB_SRCS}
 	Drivers/CMSIS/DSP/Include
 	Drivers/CMSIS/DSP/PrivateInclude
