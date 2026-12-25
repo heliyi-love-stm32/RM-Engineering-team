@@ -130,6 +130,12 @@ uart_status_t uart_rx_init(uart_rx_t *uart_rx_msg)
         return UART_ERROR;
     }
 
+    // UART5 的 Len 固定为实际缓冲区容量，不能按帧长翻倍。
+    if (uart_rx_msg->rx_msg->huart->Instance == UART5) {
+        uart_msg_t *rx = uart_rx_msg->rx_msg;
+        return HAL_UARTEx_ReceiveToIdle_IT(rx->huart, rx->pBuffer, rx->Len) == HAL_OK ? UART_OK : UART_ERROR;
+    }
+
     HAL_UARTEx_ReceiveToIdle_IT(uart_rx_msg->rx_msg->huart, uart_rx_msg->rx_msg->pBuffer, uart_rx_msg->rx_msg->Len * 2);
     return UART_OK;
 }

@@ -55,6 +55,7 @@ list(APPEND SRC_DIR_LIST
     source/task/Remoter.c
     source/task/imuTempCtrl.c
     ${CHASSIS_DIR}/chassis.c
+    ${CHASSIS_DIR}/chassis_safety.c
     ${CHASSIS_DIR}/chassis_command.c
     ${CHASSIS_DIR}/chassis_heading.c
     ${CHASSIS_DIR}/chassis_motion.c

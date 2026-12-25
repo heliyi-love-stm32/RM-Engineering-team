@@ -5,48 +5,104 @@
 #include "DBusSys.h"
 #include "usart.h"
 #include "FreeRTOS.h"
-// #include "DbusSys.h"
-#include "string.h"
-#include "stdlib.h"
+#include "task.h"
+#include "daemon.h"
+#include <string.h>
+#include <stdlib.h>
 
 rc_info_t remoter;
-uart_rx_t DBus_msg;
-uart_msg_t Dbus_rx_msg;
-uint8_t Dbus_rx_buff[DBUS_BUFF_SIZE];
-uint32_t Lsat_Conut;
+static DaemonInstance *rc_daemon;
 
-/**
- * @brief  DBusSys初始化函数
- * 
- * */
-void DBus_Init(void)
+// 留出额外容量以区分 IDLE 分隔的完整帧和超长数据。
+static uint8_t rx_buffer[DBUS_BUFF_SIZE * 2U];
+static uart_msg_t rx_msg = { .huart = &huart5, .pBuffer = rx_buffer, .Len = sizeof(rx_buffer) };
+static uart_rx_t dbus_rx = { .rx_msg = &rx_msg };
+
+typedef struct {
+    uint8_t data[DBUS_BUFF_SIZE];
+    uint32_t rx_ms;
+} DBus_Frame_s;
+
+static DBus_Frame_s pending;
+static volatile bool frame_ready;
+
+/** @brief UART5 中断只记录完整帧和接收时间，解析放到 Remoter 任务。 */
+static void DBusReceive(uint8_t *data, uint32_t size)
 {
-  // 分配内存给DBus_msg中的rx_msg结构体
-  DBus_msg.rx_msg = &Dbus_rx_msg;
-  // 分配内存给DBus_msg中的rx_msg的pBuffer数组，用于存储接收到的数据
-  DBus_msg.rx_msg->pBuffer = Dbus_rx_buff;
-  // 设置DBus_msg中的rx_msg的huart为huart5，即使用USART5
-  DBus_msg.rx_msg->huart = &huart5;
-  // 设置DBus_msg中的rx_msg的Len为18，表示接收数据的长度为18字节
-  DBus_msg.rx_msg->Len = DBUS_BUFF_SIZE;
-  // 调用uart_rx_init函数初始化DBus_msg
-  uart_rx_init(&DBus_msg);
+    if (size == DBUS_BUFF_SIZE) {
+        pending.rx_ms = HAL_GetTick();
+        memcpy(pending.data, data, sizeof(pending.data));
+        frame_ready = true;
+    }
 }
 
-/**
- * @brief  DBusSys刷新函数
- * 
- * */
+static void RCLostCallback(void *owner)
+{
+    memset(owner, 0, sizeof(rc_info_t));
+}
+
+void DBus_Init(void)
+{
+    const Daemon_Init_Config_s config = {
+        .timeout_ms = DBUS_TIMEOUT_MS,
+        .callback = RCLostCallback,
+        .owner_id = &remoter,
+    };
+    if (rc_daemon == NULL) {
+        rc_daemon = DaemonRegister(&config);
+    }
+    if (rc_daemon != NULL && uart_rx_hook_reg(&dbus_rx, DBusReceive) == UART_OK) {
+        uart_rx_init(&dbus_rx);
+    }
+}
+
+bool DBusGetSnapshot(rc_info_t *snapshot)
+{
+    if (snapshot == NULL) {
+        return false;
+    }
+
+    taskENTER_CRITICAL();
+    bool online = DaemonIsOnline(rc_daemon, HAL_GetTick());
+    *snapshot = online ? remoter : (rc_info_t){0};
+    taskEXIT_CRITICAL();
+    return online;
+}
+
 void DBus_Refresh(void)
 {
-  // 如果uart5_msg的count与上一次的Lsat_Conut不相等，说明有新数据接收
-  if (DBus_msg.count != Lsat_Conut)
-  {
-    // 调用get_dr16_data函数解析DBus_msg的接收缓冲区数据，更新遥控器数据
-    get_dr16_data(&remoter, Dbus_rx_buff);
-    // 更新Lsat_Conut为当前的uart5_msg->count，用于下一次比较
-    Lsat_Conut = DBus_msg.count;
-  }
+    DBus_Frame_s frame;
+    // UART5 的中断优先级为 5，FreeRTOS 临界区覆盖拷贝及重新挂接。
+    taskENTER_CRITICAL();
+    bool received = frame_ready;
+    if (received) {
+        frame = pending;
+        frame_ready = false;
+    }
+    // HAL 接收挂接失败时重试，不打断正在接收的数据。
+    if (uart5_msg == &dbus_rx && huart5.RxState == HAL_UART_STATE_READY) {
+        HAL_UARTEx_ReceiveToIdle_IT(&huart5, rx_buffer, sizeof(rx_buffer));
+    }
+    taskEXIT_CRITICAL();
+
+    DaemonTask(HAL_GetTick());
+    if (!received) {
+        return;
+    }
+
+    rc_info_t decoded = {0};
+    get_dr16_data(&decoded, frame.data);
+    // 解码器对任一摇杆越界的帧清零。两个拨杆都必须是 1、2 或 3。
+    if (decoded.sw1 == 0U || decoded.sw2 == 0U) {
+        return;
+    }
+
+    taskENTER_CRITICAL();
+    if ((uint32_t)(HAL_GetTick() - frame.rx_ms) < DBUS_TIMEOUT_MS) {
+        remoter = decoded;
+        DaemonReload(rc_daemon, frame.rx_ms);
+    }
+    taskEXIT_CRITICAL();
 }
 
 /**

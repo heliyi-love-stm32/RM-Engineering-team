@@ -10,16 +10,18 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
 	switch ((unsigned long)huart->Instance)
 	{
 	case (unsigned long)UART5_BASE:
-		uart_rx_cheak(uart5_msg);
-		uart5_msg->rx_msg->Len = Size;
-		HAL_UARTEx_ReceiveToIdle_IT(uart5_msg->rx_msg->huart, uart5_msg->rx_msg->pBuffer, uart5_msg->rx_msg->Len * 2);
-		uart5_msg->count++;
-		uart5_msg->time = 0;
-		if (uart5_rx_hook != NULL)
-		{
-			uart5_rx_hook(uart5_msg->rx_msg->pBuffer, Size); // 添加钩子函数调用
+		if (uart_rx_cheak(uart5_msg) != UART_OK) {
+			break;
 		}
-
+		// 先拷走本帧，再用固定容量接收下一帧。不能将 Size 写回 Len。
+		if (huart->ErrorCode == HAL_UART_ERROR_NONE && Size <= uart5_msg->rx_msg->Len) {
+			uart5_msg->count++;
+			uart5_msg->time = 0;
+			if (uart5_rx_hook != NULL) {
+				uart5_rx_hook(uart5_msg->rx_msg->pBuffer, Size);
+			}
+		}
+		HAL_UARTEx_ReceiveToIdle_IT(huart, uart5_msg->rx_msg->pBuffer, uart5_msg->rx_msg->Len);
 		break;
 	case (unsigned long)UART7_BASE:
 		uart_rx_cheak(uart7_msg);
@@ -87,8 +89,11 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 	switch ((unsigned long)huart->Instance)
 	{
 	case (unsigned long)UART5_BASE:
-		uart_rx_cheak(uart5_msg);
-		HAL_UARTEx_ReceiveToIdle_IT(uart5_msg->rx_msg->huart, uart5_msg->rx_msg->pBuffer, uart5_msg->rx_msg->Len * 2);
+		if (uart_rx_cheak(uart5_msg) == UART_OK) {
+			// 校验错误可能仍处于 BUSY_RX，丢弃该次接收的残帧。
+			HAL_UART_AbortReceive(huart);
+			HAL_UARTEx_ReceiveToIdle_IT(huart, uart5_msg->rx_msg->pBuffer, uart5_msg->rx_msg->Len);
+		}
 		break;
 	case (unsigned long)UART7_BASE:
 		uart_rx_cheak(uart7_msg);

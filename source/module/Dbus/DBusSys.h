@@ -7,11 +7,13 @@
 
 
 #include "main.h"
+#include <stdbool.h>
 #include "uart_api.h"
 #include "keyBoard.h"
 
 /** @brief DBUS 接收帧长度（字节）。 */
-#define DBUS_BUFF_SIZE	18
+#define DBUS_BUFF_SIZE 18U
+#define DBUS_TIMEOUT_MS 100U
 
 
 /** @brief 遥控器通道、拨杆、鼠标和键盘状态。 */
@@ -45,7 +47,10 @@ void get_dr16_data(rc_info_t *rc, uint8_t buff[]);
 void DBus_Init(void);
 
 /** @brief 刷新并解析最新的 DBUS 数据。 */
-void DBus_Refresh(void );
+void DBus_Refresh(void);
+
+/** @brief 读取同一帧的通道与在线状态。离线时返回 false 并输出全零。 */
+bool DBusGetSnapshot(rc_info_t *snapshot);
 
 /** @brief 全局遥控器状态。 */
 extern rc_info_t remoter;

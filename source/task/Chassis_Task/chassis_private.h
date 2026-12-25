@@ -4,6 +4,7 @@
 #include "chassis.h"
 #include "chassis_config.h"
 #include "PIDtool.h"
+#include "DBusSys.h"
 #include <stdint.h>
 
 /** @brief 轮序与旧车 CAN 反馈 ID 和分组控制报文槽位一致。 */
@@ -34,7 +35,8 @@ typedef struct {
 /* 仅底盘任务访问。运动模块计算输出，电机模块更新反馈并按轮序发送。 */
 extern Chassis_Wheel_s wheel[CHASSIS_WHEEL_NUM];
 
-Chassis_Ctrl_Cmd_s ChassisCommandUpdate(void);
+bool ChassisSafetyUpdate(rc_info_t *remote);
+Chassis_Ctrl_Cmd_s ChassisCommandUpdate(const rc_info_t *remote);
 float ChassisHeadingUpdate(Chassis_Ctrl_Cmd_s cmd, float yaw_deg, float yaw_rate_dps, uint8_t valid);
 void ChassisHeadingReset(void);
 
