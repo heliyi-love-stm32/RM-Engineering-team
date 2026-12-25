@@ -5,9 +5,9 @@
 
 ## 27 重装底盘专用分支
 
-本分支仅启动三个应用任务。Chassis 每 2 ms 更新四轮控制和航向保持，Remoter 接收 DBUS，IMU_TempCtrl 更新姿态。底盘入口为 [task_core/Chassis_Task.c](source/task/Chassis_Task/task_core/Chassis_Task.c)，同名上层旧入口不参与构建。
+本分支仅启动三个应用任务。Chassis 每 2 ms 更新四轮控制和航向保持，Remoter 接收 DBUS，IMU_TempCtrl 更新姿态。底盘入口为 [task_core/Chassis_Task.c](source/task/Chassis_Task/task_core/Chassis_Task.c)，配置位于 [task_core/chassis_config.h](source/task/Chassis_Task/task_core/chassis_config.h)。
 
-CMakeLists.txt 显式列出启用的任务源文件。裁判系统、云台、看门狗和独立调试任务暂时停用。engineer_documents 下的整机方案仅供历史参考。
+CMakeLists.txt 显式列出启用的任务源文件。裁判系统、云台、看门狗和独立调试任务暂时停用。旧看门狗、裁判键盘和 UI 仍依赖已移除的底盘接口，重新启用前需适配当前轮组控制接口。engineer_documents 下的整机方案仅供历史参考。
 
 ## 系统配置
 主要系统配置参数参见[[config.h](source/config.h)]
