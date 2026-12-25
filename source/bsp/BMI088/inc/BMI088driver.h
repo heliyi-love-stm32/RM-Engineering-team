@@ -94,7 +94,8 @@ extern uint8_t BMI088_init(void);
 extern uint8_t bmi088_accel_init(void);
 extern uint8_t bmi088_gyro_init(void);
 
-extern void BMI088_read(float gyro[3], float accel[3], float *temperate);
+/** @return 1 表示本次读到了匹配的陀螺仪 ID，0 表示 gyro 没有更新。 */
+extern uint8_t BMI088_read(float gyro[3], float accel[3], float *temperate);
 
 
 

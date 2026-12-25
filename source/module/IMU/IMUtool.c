@@ -12,14 +12,51 @@
 #include "config.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include <math.h>
 
 static const float DES_TEMP = 40.0f;
 static const float KP = 100.0f;
 static const float KI = 50.0f;
 static const float KD = 10.0f;
 static const int MAX_OUT = 500;
-static const int correct_Time_define = 1000; // 上电去0飘 1000次取平均
-static const float Pi = 3.14159265358979323846;
+
+// 沿用 Hero 的标定窗口与稳定性阈值。按实际中断逐帧采样，不阻塞其他任务。
+#define IMU_WARM_SAMPLES       41U
+#define IMU_BIAS_SAMPLES       6000U
+#define IMU_BLOCK_SAMPLES      200U
+#define IMU_BIAS_REPORT_MS     12000U
+#define IMU_SAMPLE_GAP_MS      50U
+#define IMU_TEMP_BAND_C        0.5f
+#define IMU_GRAVITY_MPS2       9.8f
+#define IMU_GRAVITY_BAND_MPS2  0.5f
+#define IMU_GYRO_SPAN_RADPS    0.15f
+#define IMU_BIAS_LIMIT_RADPS   0.01f
+
+_Static_assert(IMU_BIAS_SAMPLES % IMU_BLOCK_SAMPLES == 0, "Use whole calibration blocks");
+
+typedef enum {
+    CAL_OK,
+    CAL_BAD_SAMPLE,
+    CAL_TEMPERATURE,
+    CAL_SAMPLE_GAP,
+    CAL_ACCEL_MOTION,
+    CAL_GYRO_MOTION,
+    CAL_BIAS_RANGE
+} CalibrationResult;
+
+typedef struct {
+    float gravity_min, gravity_max;
+    float gyro_min[3], gyro_max[3];
+    float gyro_sum[3], block_sum[3];
+    uint32_t last_ms;
+} BiasWindow;
+
+static BiasWindow window;
+static uint32_t calibration_start_ms;
+// 供 Ozone 观察。超时后继续等待本板有效标定，不借用其他 IMU 的零偏。
+volatile uint32_t imu_cal_retries;
+volatile uint8_t imu_cal_timeout;
+volatile CalibrationResult imu_cal_last_reject;
 
 float out = 0;
 float err = 0;
@@ -79,82 +116,136 @@ void temple(void)
     htim3.Instance->CCR4 = (uint16_t)out;
 }
 
+/** @brief 拒绝整个候选窗口。已发布的零偏不会被部分样本覆盖。 */
+static void RejectCalibration(CalibrationResult reason)
+{
+    imu_cal_last_reject = reason;
+    if (correct_times != 0U) {
+        ++imu_cal_retries;
+    }
+    correct_times = 0U;
+}
+
+/** @brief 仅在温度稳定、加速度接近重力且三轴角速度稳定时累计样本。 */
+static void CollectBiasSample(uint32_t now_ms)
+{
+    const float gravity = sqrtf(accel[0] * accel[0] + accel[1] * accel[1] + accel[2] * accel[2]);
+    if (!isfinite(gravity) || fabsf(gravity - IMU_GRAVITY_MPS2) > IMU_GRAVITY_BAND_MPS2) {
+        RejectCalibration(CAL_ACCEL_MOTION);
+        return;
+    }
+
+    if (correct_times && (uint32_t)(now_ms - window.last_ms) > IMU_SAMPLE_GAP_MS) {
+        RejectCalibration(CAL_SAMPLE_GAP);
+    }
+    if (correct_times == 0U) {
+        window.gravity_min = window.gravity_max = gravity;
+        for (unsigned i = 0; i < 3; ++i) {
+            window.gyro_min[i] = window.gyro_max[i] = gyro[i];
+            window.gyro_sum[i] = window.block_sum[i] = 0.0f;
+        }
+    }
+
+    window.last_ms = now_ms;
+    if (gravity < window.gravity_min) window.gravity_min = gravity;
+    if (gravity > window.gravity_max) window.gravity_max = gravity;
+    if (window.gravity_max - window.gravity_min > IMU_GRAVITY_BAND_MPS2) {
+        RejectCalibration(CAL_ACCEL_MOTION);
+        return;
+    }
+    for (unsigned i = 0; i < 3; ++i) {
+        if (gyro[i] < window.gyro_min[i]) window.gyro_min[i] = gyro[i];
+        if (gyro[i] > window.gyro_max[i]) window.gyro_max[i] = gyro[i];
+        window.block_sum[i] += gyro[i];
+        if (window.gyro_max[i] - window.gyro_min[i] > IMU_GYRO_SPAN_RADPS) {
+            RejectCalibration(CAL_GYRO_MOTION);
+            return;
+        }
+    }
+
+    if (++correct_times % IMU_BLOCK_SAMPLES != 0U) {
+        return;
+    }
+    // 分段检查均值，避免短时缓转被 6000 帧总平均稀释。每段合格才累计。
+    for (unsigned i = 0; i < 3; ++i) {
+        if (fabsf(window.block_sum[i] / IMU_BLOCK_SAMPLES) > IMU_BIAS_LIMIT_RADPS) {
+            RejectCalibration(CAL_BIAS_RANGE);
+            return;
+        }
+        window.gyro_sum[i] += window.block_sum[i];
+        window.block_sum[i] = 0.0f;
+    }
+    if (correct_times < IMU_BIAS_SAMPLES) {
+        return;
+    }
+    for (unsigned i = 0; i < 3; ++i) {
+        gyro_correct[i] = window.gyro_sum[i] / IMU_BIAS_SAMPLES;
+    }
+    MahonyAHRSinit(accel[0], accel[1], accel[2], 0, 0, 0);
+    imu_cal_timeout = 0U;
+    attitude_flag = 2U;
+}
+
+static void CalibrateGyro(uint8_t valid)
+{
+    const uint32_t now_ms = HAL_GetTick();
+    if (attitude_flag == 1U && (uint32_t)(now_ms - calibration_start_ms) >= IMU_BIAS_REPORT_MS) {
+        imu_cal_timeout = 1U;
+    }
+
+    if (!valid || fabsf(temp - DES_TEMP) >= IMU_TEMP_BAND_C) {
+        temp_Ticks = 0U;
+        RejectCalibration(valid ? CAL_TEMPERATURE : CAL_BAD_SAMPLE);
+        return;
+    }
+    if (temp_Ticks < IMU_WARM_SAMPLES) {
+        ++temp_Ticks;
+    }
+    if (temp_Ticks < IMU_WARM_SAMPLES) {
+        return;
+    }
+    if (attitude_flag == 0U) {
+        calibration_start_ms = now_ms;
+        attitude_flag = 1U;
+    }
+    CollectBiasSample(now_ms);
+}
+
 void IMUsys(void)
 {
-
     while (osSemaphoreAcquire(imuBinarySem01Handle, osWaitForever) != osOK)
         ;
 
-    BMI088_read(gyro, accel, &temp);
-
-    temple();
-
-    memcpy(&bmi088_data.gyro, gyro, sizeof(gyro));
-    memcpy(&bmi088_data.accel, accel, sizeof(accel));
-    bmi088_data.temp = temp;
-
-    if ((fabsf(temp - DES_TEMP) < 0.5f) && attitude_flag == 0) // 接近额定温度之差小于0.5° 开始计数
-    {
-        temp_Ticks++;
-        if (temp_Ticks > DES_TEMP) // 计数达到一定次数后 才进入0飘初始化 说明温度已经达到目标
-        {
-            attitude_flag = 1; // go to correct state
-        }
-        MahonyAHRSinit(accel[0], accel[1], accel[2], 0, 0, 0);
+    uint8_t valid = BMI088_read(gyro, accel, &temp);
+    if (isfinite(temp)) {
+        temple();
+    }
+    // ID 不匹配时驱动保留旧 gyro，禁止再次扣零偏或将旧值当新采样。
+    valid = valid && isfinite(temp) && isfinite(gyro[0]) && isfinite(gyro[1]) && isfinite(gyro[2])
+                  && isfinite(accel[0]) && isfinite(accel[1]) && isfinite(accel[2]);
+    if (valid) {
+        memcpy(&bmi088_data.gyro, gyro, sizeof(gyro));
+        memcpy(&bmi088_data.accel, accel, sizeof(accel));
+        bmi088_data.temp = temp;
+    }
+    if (attitude_flag != 2U) {
+        CalibrateGyro(valid);
+        return;
+    }
+    if (!valid) {
+        return;
     }
 
-    // BMI088_read(gyro, accel, &temp);
-    if (attitude_flag == 2)
-    {
-        gyro[0] -= gyro_correct[0]; // 减去陀螺仪0飘
-        gyro[1] -= gyro_correct[1];
-        gyro[2] -= gyro_correct[2];
-
-#if cheat // 作弊 可以让yaw很稳定 去掉比较小的值
-        if (fabsf(gyro[2]) < 0.003f)
-            gyro[2] = 0;
-#endif
-
-        // //===========================================================================
-        // // ekf姿态解算部分
-        // // HAL_GPIO_WritePin(GPIOE,GPIO_PIN_13,GPIO_PIN_SET);
-        // IMU_QuaternionEKF_Update(gyro[0], gyro[1], gyro[2], accel[0], accel[1], accel[2]);
-        // // HAL_GPIO_WritePin(GPIOE,GPIO_PIN_13,GPIO_PIN_RESET);
-        // //===============================================================================
-        //=================================================================================
-        // mahony姿态解算部分
-        // HAL_GPIO_WritePin(GPIOE,GPIO_PIN_13,GPIO_PIN_SET);
-        Mahony_update(gyro[0], gyro[1], gyro[2] * (IMU_YAW_OFFSET_CORRECTION), accel[0], accel[1], accel[2], 0, 0, 0);
-        Mahony_computeAngles(); // 角度计算
-        /* 在任务临界区内发布完整采样，避免控制任务读到不同帧的数据。 */
-        taskENTER_CRITICAL();
-        s_heading.yaw_deg = getYaw();
-        s_heading.yaw_rate_dps = gyro[2] * IMU_YAW_OFFSET_CORRECTION * 57.2957795f;
-        s_heading.update_ms = HAL_GetTick();
-        s_heading_ready = 1U;
-        taskEXIT_CRITICAL();
-        //=============================================================================
-        // 获取姿态角度函数
-        // getPitch(); // 获得pitch
-        // getRoll();  // 获得roll
-        // getYaw();   // 获得yaw
-        //==============================================================================
-    }
-    else if (attitude_flag == 1) // 状态1 开始1000次的陀螺仪0飘初始化
-    {
-        // gyro correct
-        gyro_correct[0] += gyro[0];
-        gyro_correct[1] += gyro[1];
-        gyro_correct[2] += gyro[2];
-        correct_times++;
-        if (correct_times >= correct_Time_define)
-        {
-            gyro_correct[0] /= correct_Time_define;
-            gyro_correct[1] /= correct_Time_define;
-            gyro_correct[2] /= correct_Time_define;
-            attitude_flag = 2; // go to 2 state
-        }
+    for (unsigned i = 0; i < 3; ++i) {
+        gyro[i] -= gyro_correct[i];
     }
 
-    // temperature control
+    Mahony_update(gyro[0], gyro[1], gyro[2] * (IMU_YAW_OFFSET_CORRECTION), accel[0], accel[1], accel[2], 0, 0, 0);
+    Mahony_computeAngles();
+    taskENTER_CRITICAL();
+    s_heading.yaw_deg = getYaw();
+    s_heading.yaw_rate_dps = gyro[2] * IMU_YAW_OFFSET_CORRECTION * 57.2957795f;
+    s_heading.update_ms = HAL_GetTick();
+    s_heading_ready = 1U;
+    taskEXIT_CRITICAL();
 }

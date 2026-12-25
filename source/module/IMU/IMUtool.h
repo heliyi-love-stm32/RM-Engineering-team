@@ -35,7 +35,7 @@ typedef struct
 /** @brief 全局 BMI088 数据。 */
 extern bmi088_data_t bmi088_data;
 
-/** @brief 姿态数据更新标志。 */
+/** @brief 0 预热，1 等待有效静止窗口，2 标定完成。 */
 extern uint8_t attitude_flag;
 
 /** @brief 已完成零偏修正的航向采样。 */

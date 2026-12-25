@@ -280,11 +280,11 @@ uint8_t bmi088_gyro_init(void)
 * @param:       gyro - 陀螺仪数据数组 (x, y, z)
 * @param:       accel - 加速度计数据数组 (x, y, z)
 * @param:       temperate - 温度数据指针
-* @retval:     	void
+* @retval:      1 表示陀螺仪 ID 正确且已更新，0 表示未更新
 * @details:    	读取BMI088传感器数据，包括加速度、陀螺仪和温度
 ************************************************************************
 **/
-void BMI088_read(float gyro[3], float accel[3], float *temperate)
+uint8_t BMI088_read(float gyro[3], float accel[3], float *temperate)
 {
     uint8_t buf[8] = {0, 0, 0, 0, 0, 0};
     int16_t bmi088_raw_temp;
@@ -299,7 +299,8 @@ void BMI088_read(float gyro[3], float accel[3], float *temperate)
     accel[2] = bmi088_raw_temp * BMI088_ACCEL_SEN;
 
     BMI088_gyro_read_muli_reg(BMI088_GYRO_CHIP_ID, buf, 8);
-    if(buf[0] == BMI088_GYRO_CHIP_ID_VALUE)
+    const uint8_t gyro_valid = (buf[0] == BMI088_GYRO_CHIP_ID_VALUE);
+    if (gyro_valid)
     {
         bmi088_raw_temp = (int16_t)((buf[3]) << 8) | buf[2];
         gyro[0] = bmi088_raw_temp * BMI088_GYRO_SEN;
@@ -318,6 +319,7 @@ void BMI088_read(float gyro[3], float accel[3], float *temperate)
     }
 
     *temperate = bmi088_raw_temp * BMI088_TEMP_FACTOR + BMI088_TEMP_OFFSET;
+    return gyro_valid;
 }
 
 #if defined(BMI088_USE_SPI)
