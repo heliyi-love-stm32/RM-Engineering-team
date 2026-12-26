@@ -203,12 +203,26 @@ const osThreadAttr_t Gimbal_Control_attributes = {
     .priority = (osPriority_t)osPriorityHigh,
 };
 
+/* Connect_Task 电机控制任务定义 */
+osThreadId_t Connect_TaskHandle;
+uint32_t Connect_TaskBuffer[256];
+osStaticThreadDef_t Connect_TaskControlBlock;
+const osThreadAttr_t Connect_Task_attributes = {
+    .name = "Connect_Task",
+    .cb_mem = &Connect_TaskControlBlock,
+    .cb_size = sizeof(Connect_TaskControlBlock),
+    .stack_mem = &Connect_TaskBuffer[0],
+    .stack_size = sizeof(Connect_TaskBuffer),
+    .priority = (osPriority_t)osPriorityNormal,
+};
+
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
 void jointFollowAngle(void *arguments);
 void Ctrller_Task(void *arguments);
 void arm_reset_task(void *argument);
 void Gimbal_Control_Task(void *argument);
+void Connect_Task_Run(void *argument);
 /* USER CODE END FunctionPrototypes */
 
 void StartDefaultTask(void *argument);
@@ -274,6 +288,9 @@ void MX_FREERTOS_Init(void) {
 
   /* 启动云台总控制任务，由其分别调用两类电机控制程序。 */
   Gimbal_ControlHandle = osThreadNew(Gimbal_Control_Task, NULL, &Gimbal_Control_attributes);
+
+  /* 启动 Connect_Task 电机控制任务 */
+  Connect_TaskHandle = osThreadNew(Connect_Task_Run, NULL, &Connect_Task_attributes);
 
   /* USER CODE BEGIN RTOS_EVENTS */
   /* add events, ... */

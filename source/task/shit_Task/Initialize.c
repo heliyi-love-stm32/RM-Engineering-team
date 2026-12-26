@@ -44,8 +44,8 @@ void Initialize_Motors(void)
         Motor_DM_Init(&DM4310_Motors[i]);
     }
 
-    /* 拨弹盘 4310 使用 CAN2，控制 ID 为 5，反馈 / Master ID 为 0x15。 */
-    Tone_Selector_Motor.can_cfg.port = CAN2_PORT;
+    /* 拨弹盘 4310 使用 CAN1，控制 ID 为 5，反馈 / Master ID 为 0x15。 */
+    Tone_Selector_Motor.can_cfg.port = CAN1_PORT;
     Tone_Selector_Motor.can_cfg.id = 5U;
     Tone_Selector_Motor.tmp.MST_ID = 0x15U;
     Tone_Selector_Motor.motor_msg.can_msg.id = 0x15U;
