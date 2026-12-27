@@ -49,23 +49,30 @@ static void reset_axis(uint8_t i, uint32_t now)
     DM_Guard_Request(&axis_guard[i], now, 0U);
 }
 
+/* 单轴 1 ms 周期步进。顺序为：刷新守护状态机并镜像调试量 -> 安全门控 -> 回中门控
+ * -> 使能门控 -> 运行控制 -> 发送 MIT 帧。任一环节失败都复位本轴并立即返回，
+ * 两轴各自独立，互不牵连。 */
 static void axis_step(uint8_t i, int16_t stick, uint8_t online, uint8_t centered, uint32_t now)
 {
     dm_guard_t *g = &axis_guard[i];
     DM_motor_t *motor = g->motor;
     uint8_t healthy = DM_Guard_Refresh(g, now, Can_Bus_Healthy(CAN1_PORT));
+    /* 调试镜像：每周期无条件刷新；无有效反馈时错误码填 0xFF，与真实的 0 号错误区分。 */
     DM_Debug_FeedbackCount[i] = g->rx.count;
     DM_Debug_FeedbackAngle[i] = motor->motor_msg.motor_angle;
     DM_Debug_ErrorCode[i] = g->rx.valid ? (uint8_t)motor->error_code : 0xFFU;
     DM_Debug_StickInput[i] = online ? Remote_Gimbal_Normalize_Stick(stick) : 0.0f;
 
+    /* 一级门控：总线或电机不健康、遥控离线，或首次接管时摇杆未回中、电机不允许重新使能，
+     * 一律停机复位。tracking 已置位说明此前正在运行，故计一次保护触发。 */
     if (!healthy || !online || (!tracking[i] && (!centered || !Remote_Gimbal_Can_Rearm(i, motor))))
     {
         if (tracking[i]) DM_Debug_ProtectionTrips[i]++;
         reset_axis(i, now);
         return;
     }
-    /* 延时届满后仍须有新帧确认。禁止把停收后的静默时间当成回中。 */
+    /* 二级门控：回中须持续 NEUTRAL_DELAY_MS，且延时届满后仍须有新帧确认，
+     * 禁止把停收后的静默时间当成回中。此阶段只请求失能，保持已确认的停机态。 */
     if (!tracking[i] && (now - neutral_since[i] < NEUTRAL_DELAY_MS ||
                          (g->state == DM_STOP_CONFIRMED && !DBus_New_Confirmation())))
     {
@@ -73,6 +80,7 @@ static void axis_step(uint8_t i, int16_t stick, uint8_t online, uint8_t centered
         return;
     }
 
+    /* 三级门控：请求使能。仅在尝试次数真正变化时计数，retry 标记本次为重试而非首次。 */
     uint32_t attempts = g->attempts;
     uint8_t retry = g->state == DM_ENABLE_PENDING;
     DM_Guard_Request(g, now, 1U);
@@ -82,6 +90,7 @@ static void axis_step(uint8_t i, int16_t stick, uint8_t online, uint8_t centered
         DM_Debug_EnableRetry[i] += retry;
         DM_Debug_EnableStatus[i] = (uint8_t)g->last_status;
     }
+    /* 尚未进入 RUNNING 时清空控制量，避免沿用上一周期的旧目标发帧，下周期继续使能流程。 */
     if (g->state != DM_RUNNING)
     {
         Remote_Gimbal_Reset(i);
@@ -89,6 +98,7 @@ static void axis_step(uint8_t i, int16_t stick, uint8_t online, uint8_t centered
     }
 
     remote_gimbal_cmd_t cmd;
+    /* 控制层自行判定越界或异常时同样按保护复位，本帧不发送。 */
     if (!Remote_Gimbal_Step(i, motor, stick, now, &cmd))
     {
         DM_Debug_ProtectionTrips[i]++;
@@ -101,6 +111,7 @@ static void axis_step(uint8_t i, int16_t stick, uint8_t online, uint8_t centered
         return;
 #endif
     can_status_t sent = MIT_CtrlMotorDM(motor, cmd.position, cmd.velocity_ff, cmd.kp, cmd.kd, 0.0f);
+    /* 入队失败不重试，直接复位本轴，由下一周期重新走完整接管流程。 */
     DM_Debug_LastMITStatus[i] = (uint8_t)sent;
     if (sent != CAN_OK)
     {
@@ -108,6 +119,7 @@ static void axis_step(uint8_t i, int16_t stick, uint8_t online, uint8_t centered
         reset_axis(i, now);
         return;
     }
+    /* 首次发送成功才置 tracking，此后本轴才参与 CAN1 时隙轮转的发送跳过判定。 */
     tracking[i] = 1U;
     DM_Debug_MIT_TxOk[i]++;
     DM_Debug_TargetAngle[i] = cmd.position;
@@ -122,9 +134,9 @@ void Remote_Control_Step(void)
     uint8_t allow_recovery = (sw == 3U && remoter.sw1 == 3U && centered);
     uint32_t now = HAL_GetTick();
 
-    Can_Bus_Service(CAN1_PORT, allow_recovery);
-    Can_Bus_Service(CAN2_PORT, allow_recovery);
-    Can_Bus_Service(CAN3_PORT, allow_recovery);
+    Can_Bus_Service(CAN1_PORT, allow_recovery);//处理 CAN1 帧
+    Can_Bus_Service(CAN2_PORT, allow_recovery);//处理 CAN2 帧
+    Can_Bus_Service(CAN3_PORT, allow_recovery);//处理 CAN3 帧
     const volatile can_bus_diagnostics_t *diag = &Can_Bus_Diagnostics[CAN1_PORT];
     DM_Debug_CAN1_TxFree = diag->tx_free;
     DM_Debug_CAN1_TxErrorCount = diag->tx_error_count;

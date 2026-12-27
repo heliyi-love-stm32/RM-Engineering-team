@@ -58,12 +58,11 @@ void Motor_DM_Refresh(DM_motor_t *motor)
 **/
 can_status_t Motor_DM_Enable(DM_motor_t *motor)
 {
-    // 使能电机
-    memcpy(motor->can_cfg.data, Data_Enable, 8);
-
-    motor->can_cfg.len = FDCAN_DLC_BYTES_8;
-
-    return can_msg_send_classical(&motor->can_cfg);
+    can_msg_t frame = motor->can_cfg;
+    frame.id += motor->mode;
+    memcpy(frame.data, Data_Enable, 8);
+    frame.len = FDCAN_DLC_BYTES_8;
+    return can_msg_send_classical(&frame);
 }
 
 /**
@@ -76,11 +75,11 @@ can_status_t Motor_DM_Enable(DM_motor_t *motor)
 **/
 can_status_t Motor_DM_Disable(DM_motor_t *motor)
 {
-    // 失能电机
-    memcpy(motor->can_cfg.data, Data_Failure, 8);
-    motor->can_cfg.len = FDCAN_DLC_BYTES_8;
-
-    return can_msg_send_stop(&motor->can_cfg);
+    can_msg_t frame = motor->can_cfg;
+    frame.id += motor->mode;
+    memcpy(frame.data, Data_Failure, 8);
+    frame.len = FDCAN_DLC_BYTES_8;
+    return can_msg_send_stop(&frame);
 }
 
 /**
@@ -149,19 +148,13 @@ void Speed_CtrlMotorDM(DM_motor_t *motor, float vel)
  */
 can_status_t PosSpeed_CtrlMotorDM(DM_motor_t *motor, float _pos, float _vel)
 {
-    uint32_t origin_id = motor->can_cfg.id;
-    motor->can_cfg.id+=POS_MODE;
-    uint8_t *pbuf, *vbuf;
-    pbuf = (uint8_t *)&_pos;
-    vbuf = (uint8_t *)&_vel;
-
-    memcpy(motor->can_cfg.data, pbuf, 4);
-    memcpy(motor->can_cfg.data + 4, vbuf, 4);
-    motor->can_cfg.len = FDCAN_DLC_BYTES_8;
-
-    can_status_t status = can_msg_send_classical(&motor->can_cfg);
-    motor->can_cfg.id = origin_id;
-    return status;
+    /* Keep the base ID unchanged, including on failed sends and retries. */
+    can_msg_t frame = motor->can_cfg;
+    frame.id += POS_MODE;
+    memcpy(frame.data, &_pos, 4);
+    memcpy(frame.data + 4, &_vel, 4);
+    frame.len = FDCAN_DLC_BYTES_8;
+    return can_msg_send_classical(&frame);
 }
 
 /**

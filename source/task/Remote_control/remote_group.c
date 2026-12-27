@@ -21,8 +21,6 @@ static uint8_t previous_switch;
 static dm_guard_t selector;
 static uint8_t previous_raw, down_allowed;
 static uint32_t recovery_start;
-static uint32_t last_position_tx;
-#define DM5_POSITION_REFRESH_MS 5U
 #endif
 volatile brush_command_t Brush_Command;
 static uint8_t stop_armed;
@@ -77,7 +75,6 @@ void Remote_Group_Init(void)
 #if REMOTE_DM5_INSTALLED
     previous_raw = down_allowed = 0U;
     DM_Guard_Init(&selector, &Tone_Selector_Motor);
-    last_position_tx = 0U;
 #endif
     stop_armed = 0U;
     Brush_Command = (brush_command_t){0};
@@ -92,10 +89,6 @@ static void update_motion(uint8_t down, uint32_t now)
 {
     switch (Group_State)
     {
-    case GROUP_STARTING:
-        if (Friction_Wheel_Ready() && selector.state == DM_STOP_CONFIRMED)
-            Group_State = GROUP_READY;
-        break;
     case GROUP_SELECTOR_FAULT:
     case GROUP_READY:
         if (!down) break;
@@ -130,7 +123,8 @@ static void update_motion(uint8_t down, uint32_t now)
         else if (Tone_Selector_Timeout(now))
         {
             failed_step(GROUP_FORWARD_TIMEOUT);
-            if (Group_Failures < FAILURE_LIMIT)
+            if (Group_Failures < FAILURE_LIMIT && Friction_Wheel_Ready() &&
+                Tone_Selector_CanReverse(now, selector.rx.last_tick))
             {
                 /* 只撤销 5 号普通输出，确认失能后允许一次反向排障。 */
                 Group_State = GROUP_FAULT_STOPPING;
@@ -140,7 +134,9 @@ static void update_motion(uint8_t down, uint32_t now)
         break;
     case GROUP_FAULT_STOPPING:
     case GROUP_FAULT_REARM:
-        if (now - recovery_start >= RECOVERY_PREPARE_MS)
+        if (!Friction_Wheel_Ready() || !Tone_Selector_CanReverse(now, selector.rx.last_tick))
+            selector_fault(GROUP_FORWARD_TIMEOUT);
+        else if (now - recovery_start >= RECOVERY_PREPARE_MS)
             selector_fault(GROUP_RECOVERY_TIMEOUT);
         else if (Group_State == GROUP_FAULT_STOPPING && selector.state == DM_STOP_CONFIRMED)
             Group_State = GROUP_FAULT_REARM;
@@ -166,10 +162,14 @@ static void update_motion(uint8_t down, uint32_t now)
 /* 5 号独立停机。使能确认、故障和停机按 1 ms 检查，重复位置帧限频。 */
 static void selector_step(uint8_t down, uint8_t dm_ok, uint32_t now)
 {
-    group_state_t before = Group_State;
+
     if (Group_WheelsRunning)
     {
-        if (dm_ok)
+        if (dm_ok && selector.state == DM_RUNNING &&
+            (Group_State == GROUP_FORWARD || Group_State == GROUP_FAULT_REVERSE ||
+             Group_State == GROUP_READY) && !Tone_Selector_PositionOK())
+            selector_fault(GROUP_POSITION_LIMIT);
+        else if (dm_ok)
             update_motion(down, now);
         else if (Group_State != GROUP_STARTING && Group_State != GROUP_LOCKED &&
                  Group_State != GROUP_SELECTOR_FAULT)
@@ -178,10 +178,8 @@ static void selector_step(uint8_t down, uint8_t dm_ok, uint32_t now)
 
     uint8_t enable = dm_ok && Group_WheelsRunning && selector_requested();
     DM_Guard_Request(&selector, now, enable);
-    if (enable && selector.state == DM_RUNNING &&
-        (before != Group_State || now - last_position_tx >= DM5_POSITION_REFRESH_MS))
+    if (enable && selector.state == DM_RUNNING && Tone_Selector_Fresh(now))
     {
-        last_position_tx = now;
         if (Tone_Selector_Send() != CAN_OK)
         {
             selector_fault(GROUP_TX_FAULT);
@@ -208,6 +206,12 @@ void Remote_Group_Step(uint8_t sw, uint8_t raw_sw, uint32_t now)
                   (stop_armed && DBus_New_Confirmation()));
 #if REMOTE_DM5_INSTALLED
     uint8_t dm_ok = DM_Guard_Refresh(&selector, now, bus_ok);
+    uint8_t position_ok = Tone_Selector_Poll(now, sw && Group_WheelsRunning && dm_ok);
+    dm_ok = dm_ok && position_ok;
+    /* Evaluate this cycle's feedback before qualifying the first DOWN frame. */
+    if (Group_State == GROUP_STARTING && dm_ok && fault == WHEEL_OK &&
+        Friction_Wheel_Ready() && selector.state == DM_STOP_CONFIRMED)
+        Group_State = GROUP_READY;
     /* 首个原始下档帧就应具备许可，禁止保持下档等待条件自动补齐。 */
     if (!sw || raw_sw != SWITCH_DOWN || !dm_ok || !Friction_Wheel_Ready())
         down_allowed = 0U;

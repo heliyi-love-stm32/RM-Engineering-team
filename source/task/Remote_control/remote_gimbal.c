@@ -15,6 +15,8 @@
 #define DM_REMOTE_MAX_STEP_MS 10U
 #define DM_REMOTE_KP 10.0f
 #define DM_REMOTE_KD 1.0f
+#define DM_PITCH_AXIS 1U  /* DM4 */
+#define DM_PITCH_GAIN_SCALE 1.25f
 
 /* MIT 中位置项与速度项共享同一驱动力。限制目标领先量，避免摇杆积分跑远。 */
 #define DM_REMOTE_LEAD_RAD (DM_REMOTE_MAX_SPEED_RAD_S * DM_REMOTE_KD / DM_REMOTE_KP)
@@ -212,7 +214,9 @@ uint8_t Remote_Gimbal_Step(uint8_t i, const DM_motor_t *motor, int16_t stick,
 
     cmd->position = axis->target;
     cmd->velocity_ff = ff;
-    cmd->kp = kp * gain;
-    cmd->kd = DM_REMOTE_KD * gain;
+    /* Scale both MIT terms together to preserve the lead and speed limits. */
+    float drive_gain = (i == DM_PITCH_AXIS) ? gain * DM_PITCH_GAIN_SCALE : gain;
+    cmd->kp = kp * drive_gain;
+    cmd->kd = DM_REMOTE_KD * drive_gain;
     return 1U;
 }

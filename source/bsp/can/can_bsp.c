@@ -1,4 +1,5 @@
 #include "can_struct.h"
+#include "tone_selector.h"
 #include "can_api.h"
 #include "can_bsp.h"
 // #include "MotorTool.h"
@@ -207,6 +208,10 @@ void fdcan1_rx_callback(void)
 
 	can_msg_t *msg = can_msg_find_item(&can1_rx_msg_list, fdcan_RxHeader.Identifier);
 	if (msg == NULL)
+		return;
+
+	/* DM5 register replies share 0x15 with status. Never count one as motor feedback. */
+	if (Tone_Selector_RegisterReply(msg, rx_data1, fdcan_RxHeader.DataLength))
 		return;
 
 	memcpy(msg->data, rx_data1, fdcan_RxHeader.DataLength);

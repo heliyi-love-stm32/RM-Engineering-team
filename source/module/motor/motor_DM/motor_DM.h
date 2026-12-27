@@ -43,7 +43,7 @@ typedef struct
     can_motor_t motor_msg;//电机数据包
     can_msg_t can_cfg; //CAN发送数据配置
     DM_motor_error_t error_code; //电机错误码
-    uint8_t mode; //电机模式
+    uint16_t mode; // CAN control ID offset (MIT_MODE, POS_MODE, SPD_MODE, PSI_MODE)
     esc_inf_t tmp;
 }DM_motor_t;
 

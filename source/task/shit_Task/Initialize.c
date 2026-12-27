@@ -33,6 +33,7 @@ void Initialize_Motors(void)
         DM4310_Motors[i].can_cfg.port = CAN1_PORT;
         /* 达妙控制帧使用电机 ID 3、4，反馈 ID 为 0x13、0x14。 */
         DM4310_Motors[i].can_cfg.id = 3U + i;
+        DM4310_Motors[i].mode = MIT_MODE;
         /* 保存主站 ID，并将反馈消息注册 ID 配置为相同值。 */
         DM4310_Motors[i].tmp.MST_ID = 0x13U + i;
         DM4310_Motors[i].motor_msg.can_msg.id = 0x13U + i;
@@ -49,6 +50,7 @@ void Initialize_Motors(void)
     /* 送料 4310 使用 CAN1。基础 ID 0x05，位置速度帧 0x105，反馈 0x15。 */
     Tone_Selector_Motor.can_cfg.port = CAN1_PORT;
     Tone_Selector_Motor.can_cfg.id = 5U;
+    Tone_Selector_Motor.mode = POS_MODE;
     Tone_Selector_Motor.tmp.MST_ID = 0x15U;
     Tone_Selector_Motor.motor_msg.can_msg.id = 0x15U;
     Tone_Selector_Motor.tmp.PMAX = 12.5f;
