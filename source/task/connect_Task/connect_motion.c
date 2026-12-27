@@ -13,9 +13,9 @@
  */
 
 /* 拨杆位置定义 */
-#define SW_UP 1U        /* 拨杆上：切换目标 */
-#define SW_DOWN 2U      /* 拨杆下：不改变目标 */
-#define SW_MIDDLE 3U    /* 拨杆中：初始化或不改变目标 */
+#define SW_UP 1U        /* 上档正转展开 */
+#define SW_DOWN 2U      /* 下档反转收回 */
+#define SW_MIDDLE 3U    /* 中档初始化或停止 */
 
 /* 编码器分辨率：8192个计数对应360度 */
 #define ENCODER 8192
@@ -34,15 +34,15 @@
  * @struct 电机方向配置
  * @brief 机械正向定义（±1），如果是镜像装配需同时反转测量和输出
  */
-static const int8_t direction[CONNECT_AXES] = {1, 1, 1, 1};
+static const int8_t direction[CONNECT_AXES] = {1, 1, -1, 1};
 
 /**
  * @struct profile_t
  * @brief 电机控制参数配置
  * 
  * @details 两个profile分别对应：
- * - [0] 丝杆（3508）：ratio=P19, travel=8圈, 高速配置
- * - [1] 齿轮（2006）：ratio=P36, travel=180°转换为圈数, 低速高力矩配置
+ * - [0] 丝杆（3508）：ratio=P19, 行程见 CONNECT_SCREW_TURNS, 高速配置
+ * - [1] 齿轮（2006）：ratio=P36, 行程见 CONNECT_GEAR_DEGREES, 低速高力矩配置
  */
 typedef struct {
     float ratio;          /* 减速比 */
@@ -55,9 +55,9 @@ typedef struct {
 
 static const profile_t profile[2] = {
     /* 丝杆参数 */
-    {CONNECT_P19, CONNECT_SCREW_TURNS, 5.0f, 20.0f, 1800.0f, 650.0f},
+    {CONNECT_P19, CONNECT_SCREW_TURNS, 5.0f, 20.0f, 1900.0f, 750.0f},
     /* 齿轮参数 */
-    {CONNECT_P36, CONNECT_GEAR_DEGREES / 360.0f, 6.0f, 36.0f, 1200.0f, 140.0f}
+    {CONNECT_P36, CONNECT_GEAR_DEGREES / 360.0f, 6.0f, 48.0f, 1300.0f, 300.0f}
 };
 
 /**
@@ -84,9 +84,7 @@ static uint32_t switch_since;     /* 拨杆切换的时间戳（用于消抖） 
 static uint32_t motion_since;     /* 开始运动的时间戳 */
 static uint32_t settled_ms;       /* 电机稳定持续时间 */
 static uint8_t candidate;         /* 拨杆状态候选值（消抖用） */
-static uint8_t stable_switch;     /* 已消抖的拨杆位置，用于检测上拨 */
 static uint8_t homed;             /* 已完成初始化标志 */
-static uint8_t activated;         /* 已激活运动标志 */
 static float rate;                /* 当前行程速率（0.0-1.0/秒）*/
 
 /* 全局调试数据 */
@@ -139,7 +137,7 @@ void Connect_Reset(void)
 {
     for (unsigned i = 0; i < CONNECT_AXES; ++i) axes[i] = (axis_t){0};
     Connect_Debug = (connect_debug_t){.state = CONNECT_WAIT_MIDDLE};
-    candidate = stable_switch = homed = activated = 0U;
+    candidate = homed = 0U;
     last_step = switch_since = motion_since = 0U;
     stop_outputs();
 }
@@ -156,7 +154,13 @@ void Connect_Reset(void)
  */
 void Connect_Fail(connect_fault_t fault)
 {
-    if (Connect_Debug.fault == CONNECT_OK) Connect_Debug.fault = fault;
+    if (Connect_Debug.fault == CONNECT_OK) {
+        Connect_Debug.fault_state = Connect_Debug.state;
+        Connect_Debug.fault_sw2 = Connect_Debug.sw2;
+        for (unsigned i = 0; i < CONNECT_AXES; ++i)
+            Connect_Debug.fault_command[i] = Connect_Debug.current[i];
+        Connect_Debug.fault = fault;
+    }
     Connect_Debug.state = CONNECT_FAULT;
     stop_outputs();
 }
@@ -185,14 +189,14 @@ static void trip(unsigned i, connect_fault_t reason)
  * @details
  * - 单纯检查报文计数不足（反馈可能卡住但报文持续更新）
  * - 需要同时满足：有位置偏差 + 在观察时间内转子移动不足32个编码器计数
- * - 丝杆要求更宽松(0.01s)，齿轮要求更严格(0.003s)
+ * - 按减速箱输出轴圈数判定偏差，丝杆 0.010 圈，齿轮 0.003 圈
  */
 static uint8_t stalled(unsigned i, float lag, uint32_t now)
 {
     axis_t *a = &axes[i];
     int32_t delta = a->counts - a->last_motion_counts;
     
-    /* 如果跟踪误差小、或转子已经移动足够、或在堵转检测时间范围外，则重置计时 */
+    /* 跟踪误差小或转子已经移动足够时重置计时 */
     if (lag < (i < 2 ? 0.010f : 0.003f) || delta >= 32 || delta <= -32) {
         a->last_motion_counts = a->counts;
         a->last_motion_ms = now;
@@ -264,7 +268,7 @@ static uint8_t read_axis(unsigned i, uint32_t now, const connect_sample_t *s)
 /**
  * @brief 计算归一化的行程规划曲线
  * 
- * @param goal 目标行程（0.0=原点，1.0=完全展开）
+ * @param goal 相对上电起点的目标行程，首次上拨为 [0,1]，首次下拨为 [-1,0]
  * @param dt   时间增量（秒）
  * 
  * @details
@@ -297,68 +301,68 @@ static void advance(float goal, float dt)
     p += rate * dt;
     
     /* 到达目标时停止 */
-    if (p <= 0.0f || p >= 1.0f) {
-        p = p <= 0.0f ? 0.0f : 1.0f;
+    if ((distance >= 0.0f && p >= goal) || (distance <= 0.0f && p <= goal)) {
+        p = goal;
         rate = 0.0f;
     }
     
     Connect_Debug.progress = p;
 }
 
-/**
- * @brief 单电机驱动控制（位置+转速双环）
- * 
- * @param i           电机索引
- * @param dt          时间增量（秒）
- * @param measured_rpm 电机实际转速（rpm）
- * 
- * @details
- * - 外环：位置控制，计算位置误差和配对误差
- * - 中环：前馈目标转速 + 位置误差反馈 + 配对误差反馈
- * - 内环：转速PI环，输出电流指令
- * - 目标电流存储到 Connect_Debug.current[i]
- */
-static void drive(unsigned i, float dt, int16_t measured_rpm)
+/* 转速 PI。两根丝杆各有积分，两台 2006 共用滑架的一个积分。 */
+static float speed_pi(unsigned i, float rpm_error, float dt)
 {
     const profile_t *cfg = &profile[i / 2];
-    
-    /* 获取当前位置 */
-    const float turns = Connect_Debug.turns[i];
-    
-    /* 位置误差：目标位置 - 实际位置，转换为电机单位 */
-    float error = (Connect_Debug.progress * cfg->travel - turns) * cfg->ratio;
-    
-    /* 配对误差：同组两个电机的位置差（用于保证同步） */
-    float skew = (Connect_Debug.turns[i ^ 1U] - turns) * cfg->ratio;
-    
-    /* 目标转速（rpm）：前馈 + 位置反馈 + 配对反馈 */
-    float rpm = 60.0f * rate * cfg->travel * cfg->ratio  /* 前馈项 */
-              + 420.0f * error                            /* 位置P项 */
-              + 100.0f * skew;                            /* 配对反馈 */
-    
-    /* 限制目标转速 */
-    rpm = limit(rpm, cfg->max_rpm);
-    
-    /* 转速误差（转子实际转速 vs 目标转速） */
-    float speed_error = rpm - direction[i] * measured_rpm;
-    
-    /* 转速PI控制 */
-    float proportional = cfg->speed_kp * speed_error;  /* P项 */
-    
-    /* I项：积分，带限幅 */
-    float integral = limit(axes[i].integral + cfg->speed_ki * dt * speed_error,
+    float integral = limit(axes[i].integral + cfg->speed_ki * dt * rpm_error,
                            cfg->max_current);
-    
-    /* 总输出 */
-    float raw = proportional + integral;
-    
-    /* 只有在未达到电流限幅、或偏差反向时才更新积分（防止积分饱和） */
-    if (magnitude(raw) <= cfg->max_current || raw * speed_error < 0.0f)
+    float raw = cfg->speed_kp * rpm_error + integral;
+    if (magnitude(raw) <= cfg->max_current || raw * rpm_error < 0.0f)
         axes[i].integral = integral;
-    
-    /* 保存调试信息 */
+    return limit(raw, cfg->max_current);
+}
+
+static float reference_rpm(const profile_t *cfg, float turns)
+{
+    float error = (Connect_Debug.progress * cfg->travel - turns) * cfg->ratio;
+    return 60.0f * rate * cfg->travel * cfg->ratio + 420.0f * error;
+}
+
+static void drive_screw(unsigned i, float dt)
+{
+    const profile_t *cfg = &profile[0];
+    float turns = Connect_Debug.turns[i];
+    float skew = (Connect_Debug.turns[i ^ 1U] - turns) * cfg->ratio;
+    float rpm = limit(reference_rpm(cfg, turns) + 100.0f * skew, cfg->max_rpm);
+    float current = speed_pi(i, rpm - direction[i] * Connect_Debug.actual_rpm[i], dt);
     Connect_Debug.target_rpm[i] = rpm;
-    Connect_Debug.current[i] = (int16_t)(direction[i] * limit(raw, cfg->max_current));
+    Connect_Debug.current[i] = (int16_t)(direction[i] * current);
+}
+
+/* 3、4 号齿条共用一个滑架。按机械方向取平均做位置和速度闭环。
+ * 齿隙带来的左右位置差只做有限比例修正，不积分，不允许修正使两侧互顶。
+ * 每台的堵转、偏差和超程检查仍使用各自的编码器。 */
+static void drive_rack(float dt)
+{
+    const profile_t *cfg = &profile[1];
+    float p3 = Connect_Debug.turns[2], p4 = Connect_Debug.turns[3];
+    float v3 = direction[2] * Connect_Debug.actual_rpm[2];
+    float v4 = direction[3] * Connect_Debug.actual_rpm[3];
+    float rpm = limit(reference_rpm(cfg, 0.5f * (p3 + p4)), cfg->max_rpm);
+    float common = speed_pi(2, rpm - 0.5f * (v3 + v4), dt);
+
+    /* 单侧卡滞时，平均位置可能仍在目标上。按位置差和速度差单独纠偏，
+     * 只分配同向驱动力，允许超前侧降到零，保留各自的电流上限。 */
+    float trim = cfg->speed_kp * (420.0f * (p4 - p3) * cfg->ratio +
+                                  0.5f * (v4 - v3));
+    float bound = magnitude(common);
+    float headroom = cfg->max_current - bound;
+    if (headroom < bound) bound = headroom;
+    trim = limit(trim, bound);
+    float u3 = common + trim;
+    float u4 = common - trim;
+    Connect_Debug.target_rpm[2] = Connect_Debug.target_rpm[3] = rpm;
+    Connect_Debug.current[2] = (int16_t)(direction[2] * u3);
+    Connect_Debug.current[3] = (int16_t)(direction[3] * u4);
 }
 
 void Connect_Step(uint32_t now, uint8_t sw2, uint8_t bus_ok,
@@ -372,6 +376,7 @@ void Connect_Step(uint32_t now, uint8_t sw2, uint8_t bus_ok,
     uint8_t mask = 0, stationary = 1;
     for (unsigned i = 0; i < CONNECT_AXES; ++i) {
         Connect_Debug.actual_rpm[i] = sample[i].rpm;
+        Connect_Debug.feedback_current[i] = sample[i].feedback_current;
         if (read_axis(i, now, &sample[i])) mask |= (uint8_t)(1U << i);
         if (magnitude(sample[i].rpm) > 5.0f) stationary = 0;
     }
@@ -389,8 +394,7 @@ void Connect_Step(uint32_t now, uint8_t sw2, uint8_t bus_ok,
         }
         if (now - switch_since >= ARM_MS) {
             homed = 1U;
-            stable_switch = SW_MIDDLE;
-            Connect_Debug.state = CONNECT_HOME;
+            Connect_Debug.state = CONNECT_STOPPED;
         }
         return;
     }
@@ -411,28 +415,34 @@ void Connect_Step(uint32_t now, uint8_t sw2, uint8_t bus_ok,
         candidate = sw2;
         switch_since = now;
     }
-    connect_state_t state = Connect_Debug.state;
-    if (now - switch_since >= SWITCH_MS && stable_switch != sw2) {
-        stable_switch = sw2;
-        if (sw2 == SW_UP && state == CONNECT_HOME) {
-            activated = 1U;
-            state = CONNECT_EXTENDING;
-        } else if (sw2 == SW_UP && state == CONNECT_EXTENDED) {
-            state = CONNECT_RETURNING;
-        }
+    /* 中档立即撤流，换档消抖期间也不继续执行之前的方向。 */
+    if (sw2 == SW_MIDDLE || now - switch_since < SWITCH_MS) {
+        stop_outputs();
+        Connect_Debug.state = CONNECT_STOPPED;
+        return;
     }
-    if (state != Connect_Debug.state) {
+
+    /* 首次有效方向决定上电起点是哪一端。中档、换向都不重置这个范围。 */
+    if (Connect_Debug.first_sw2 == 0U)
+        Connect_Debug.first_sw2 = sw2;
+    const float lower = Connect_Debug.first_sw2 == SW_DOWN ? -1.0f : 0.0f;
+    const float upper = lower + 1.0f;
+    const float goal = sw2 == SW_UP ? upper : lower;
+    connect_state_t state = Connect_Debug.state;
+    if (state == CONNECT_STOPPED) {
+        /* 撤流后机构可能滑行。按实测进度重新起步，保留上电时的原点。 */
+        float progress = 0.0f;
+        for (unsigned i = 0; i < CONNECT_AXES; ++i)
+            progress += Connect_Debug.turns[i] / profile[i / 2].travel;
+        progress /= CONNECT_AXES;
+        if (progress < lower) progress = lower;
+        if (progress > upper) progress = upper;
+        Connect_Debug.progress = progress;
         motion_since = now;
-        for (unsigned i = 0; i < CONNECT_AXES; ++i) {
-            axes[i].last_motion_counts = axes[i].counts;
-            axes[i].last_motion_ms = now;
-        }
-        settled_ms = 0;
+        state = sw2 == SW_UP ? CONNECT_EXTENDING : CONNECT_RETURNING;
         Connect_Debug.state = state;
     }
-    if (!activated || state == CONNECT_STOPPED) return;
 
-    float goal = (state == CONNECT_EXTENDING || state == CONNECT_EXTENDED) ? 1.0f : 0.0f;
     float dt = 0.001f * (float)elapsed;
     advance(goal, dt);
     uint8_t settled = stationary && Connect_Debug.progress == goal;
@@ -448,7 +458,7 @@ void Connect_Step(uint32_t now, uint8_t sw2, uint8_t bus_ok,
             return;
         }
         const float margin = i < 2 ? 0.025f : 0.010f;
-        if (pos < -margin || pos > cfg->travel + margin) {
+        if (pos < lower * cfg->travel - margin || pos > upper * cfg->travel + margin) {
             trip(i, CONNECT_TRAVEL_LIMIT);
             return;
         }
@@ -462,12 +472,15 @@ void Connect_Step(uint32_t now, uint8_t sw2, uint8_t bus_ok,
             return;
         }
         if (magnitude(pos - goal * cfg->travel) > 0.0025f) settled = 0;
-        drive(i, dt, sample[i].rpm);
     }
+    /* 四轴全部通过保护检查后再更新指令，防止故障快照混入本周期的部分指令。 */
+    drive_screw(0, dt);
+    drive_screw(1, dt);
+    drive_rack(dt);
     if (state == CONNECT_EXTENDING || state == CONNECT_RETURNING) {
         settled_ms = settled ? settled_ms + elapsed : 0U;
         if (settled_ms >= 100U)
-            Connect_Debug.state = goal > 0.0f ? CONNECT_EXTENDED : CONNECT_HOME;
+            Connect_Debug.state = sw2 == SW_UP ? CONNECT_EXTENDED : CONNECT_HOME;
         else if (now - motion_since >= TRAVEL_TIMEOUT_MS)
             Connect_Fail(CONNECT_TIMEOUT);
     }

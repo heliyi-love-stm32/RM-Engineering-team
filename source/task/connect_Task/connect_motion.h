@@ -13,21 +13,21 @@
  * - CAN2上的两个C610电调控制两个2006电机（齿轮，ID: 3,4）
  * 
  * 通过遥控器拨杆（sw2）控制整个连接机构的运动：
- * - sw2=1（上）：到位后切换目标；首次展开，再次上拨返回
- * - sw2=3（中）：初始化等待；运行时不改变目标
- * - sw2=2（下）：不改变目标
- * - 运动过程中上拨无效，需到位后重新上拨
+ * 首次有效拨动方向需有完整可用行程。上电位置为一个端点，两端间距固定。
+ * - sw2=1（上）：正转至展开端
+ * - sw2=3（中）：上电静止时采原点，运行中立即撤流停止
+ * - sw2=2（下）：反转至收回端，允许首次下拨
  */
 
 /* 电机数量（丝杆×2 + 齿轮×2） */
 #define CONNECT_AXES 4
 
 /* 运动参数 */
-#define CONNECT_SCREW_TURNS 8.0f           /* 丝杆旋转圈数 */
-#define CONNECT_GEAR_DEGREES 180.0f        /* 齿轮旋转度数 */
+#define CONNECT_SCREW_TURNS 9.0f           /* 丝杆旋转圈数 */
+#define CONNECT_GEAR_DEGREES 280.0f        /* 齿轮旋转度数 */
 #define CONNECT_P19 (3591.0f / 187.0f)     /* 丝杆减速比 */
 #define CONNECT_P36 36.0f                  /* 齿轮减速比 */
-#define CONNECT_SCREW_ROTOR_RPM 400.0f     /* 丝杆转子巡航转速 */
+#define CONNECT_SCREW_ROTOR_RPM 600.0f     /* 丝杆转子巡航转速 */
 #define CONNECT_PERIOD_MS 2U               /* 控制周期 2ms */
 
 /**
@@ -36,11 +36,11 @@
  */
 typedef enum {
     CONNECT_WAIT_MIDDLE,  /* 等待初始化：拨杆必须在中间且所有电机在线 */
-    CONNECT_HOME,         /* 原点位置：已初始化，拨杆在中间 */
+    CONNECT_HOME,         /* 已到收回端 */
     CONNECT_EXTENDING,    /* 展开中：丝杆和齿轮向展开目标运动 */
     CONNECT_EXTENDED,     /* 完全展开：展开运动完成 */
-    CONNECT_RETURNING,    /* 收缩中：正在返回原点 */
-    CONNECT_STOPPED,      /* 停止状态（当前拨杆逻辑不进入此状态） */
+    CONNECT_RETURNING,    /* 反转至收回端 */
+    CONNECT_STOPPED,      /* 中档或方向消抖期间撤流 */
     CONNECT_FAULT         /* 故障：发生保护触发 */
 } connect_state_t;
 
@@ -71,6 +71,7 @@ typedef struct {
     int16_t rpm;       /* 电机转速（转/分） */
     uint8_t count;     /* 报文计数（用于检测反馈丢失） */
     uint8_t length;    /* 数据长度 */
+    int16_t feedback_current; /* 电调反馈原始值 */
 } connect_sample_t;
 
 /**
@@ -85,10 +86,16 @@ typedef struct {
     uint8_t fault_id;                   /* 触发故障的电机ID（1-4） */
     int16_t actual_rpm[CONNECT_AXES];   /* 各电机实际转速 */
     uint32_t tx_status;                 /* CAN发送状态 */
-    float progress;                     /* 公共行程进度 0.0（原点）~ 1.0（完全展开） */
+    float progress;                     /* 相对上电起点，先上 [0,1] 或先下 [-1,0] */
     float turns[CONNECT_AXES];          /* 各减速箱输出轴相对原点的转圈数 */
     float target_rpm[CONNECT_AXES];     /* 各电机目标转速 */
     int16_t current[CONNECT_AXES];      /* 各电机目标电流 */
+    /* 故障时保留触发前的状态和上一周期指令，current[] 仍立即清零。 */
+    connect_state_t fault_state;
+    uint8_t fault_sw2;
+    int16_t fault_command[CONNECT_AXES];
+    int16_t feedback_current[CONNECT_AXES]; /* 最近采样，故障时冻结，原始值 */
+    uint8_t first_sw2; /* 0 待选，1 先上，2 先下；仅复位时清除 */
 } connect_debug_t;
 
 /* 全局调试数据，可通过 Watch 或调试器监测 */

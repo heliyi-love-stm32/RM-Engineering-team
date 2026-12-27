@@ -7,7 +7,7 @@
  * - 调用 Connect_Step() 进行运动控制计算
  * - 周期发送电流指令到4个电调
  * - 处理故障检测和保护停机
- * - 电机到位后每次上拨切换展开和返回；中、下档不改变运动目标
+ * - 上档正转展开，下档反转收回，中档停止，首次方向确定行程范围
  */
 
 #include "connect_motion.h"
@@ -71,6 +71,7 @@ static void read_feedback(connect_sample_t samples[CONNECT_AXES])
         motor->motor_angle = samples[i].angle;
         motor->motor_speed = samples[i].rpm;
         motor->torque_current = (int16_t)(((uint16_t)d[4] << 8) | d[5]);  /* 力矩电流 */
+        samples[i].feedback_current = motor->torque_current;
         motor->temp = (int8_t)d[6];                              /* 温度 */
     }
 }
