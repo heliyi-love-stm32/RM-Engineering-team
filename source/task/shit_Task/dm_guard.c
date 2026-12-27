@@ -29,7 +29,11 @@ uint8_t DM_Guard_Refresh(dm_guard_t *g, uint32_t now, uint8_t bus_ok)
     uint8_t updated = (g->rx.count != msg->cnt);
     if (Motor_Feedback_Update(&g->rx, msg, now) && updated)
     {
-        Motor_DM_Refresh(m);
+        /* 共享总线上同时核对反馈帧中的电机编号，避免其他设备误确认。 */
+        if ((msg->data[0] & 0x0FU) != (m->can_cfg.id & 0x0FU))
+            g->rx.valid = 0U;
+        else
+            Motor_DM_Refresh(m);
     }
     __set_PRIMASK(mask);
 

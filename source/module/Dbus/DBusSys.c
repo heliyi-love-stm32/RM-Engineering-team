@@ -224,7 +224,9 @@ void get_dr16_data(rc_info_t *rc, uint8_t buff[])
   rc->sw2 = (buff[5] >> 4) & 0x0003;
 
   /* 2 位拨码仅 1、2、3 有效。滚轮按完整 16 位原值检查，避免截断伪造合法值。 */
-  int32_t wheel = (buff[16] | (buff[17] << 8)) - 1024;
+  /* 实测接收机未使用滚轮时该字段为 0。仅此编码按中位处理，其余仍校验。 */
+  uint16_t raw_wheel = (uint16_t)(buff[16] | (buff[17] << 8));
+  int32_t wheel = raw_wheel == 0U ? 0 : (int32_t)raw_wheel - 1024;
   if ((abs(rc->ch1) > Remoter_CHMAX) || (abs(rc->ch2) > Remoter_CHMAX) ||
       (abs(rc->ch3) > Remoter_CHMAX) || (abs(rc->ch4) > Remoter_CHMAX) ||
       (wheel < -Remoter_CHMAX) || (wheel > Remoter_CHMAX) ||

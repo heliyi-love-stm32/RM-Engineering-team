@@ -5,7 +5,7 @@
 #define TRAVEL_MS 250U
 #define FORWARD_TIMEOUT_MS 500U
 #define REVERSE_TIMEOUT_MS 250U
-#define POSITION_TOLERANCE_RAD 0.01f
+#define POSITION_TOLERANCE_RAD 0.015f /* About 0.86 deg, unchanged deadlines. */
 
 static float target;
 static uint32_t started;

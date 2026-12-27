@@ -8,6 +8,9 @@
 
 static dm_guard_t axis_guard[2];
 static uint8_t tracking[2];
+#if REMOTE_DM5_INSTALLED
+static uint8_t axis_tx_slot;
+#endif
 static uint32_t neutral_since[2];
 #define NEUTRAL_DELAY_MS 50U
 
@@ -92,6 +95,11 @@ static void axis_step(uint8_t i, int16_t stick, uint8_t online, uint8_t centered
         reset_axis(i, now);
         return;
     }
+#if REMOTE_DM5_INSTALLED
+    /* 共用 CAN1 时两轴交错发送周期 MIT 帧。控制计算、停机和首次接管仍每周期处理。 */
+    if (tracking[i] && axis_tx_slot != i)
+        return;
+#endif
     can_status_t sent = MIT_CtrlMotorDM(motor, cmd.position, cmd.velocity_ff, cmd.kp, cmd.kd, 0.0f);
     DM_Debug_LastMITStatus[i] = (uint8_t)sent;
     if (sent != CAN_OK)
@@ -125,11 +133,13 @@ void Remote_Control_Step(void)
     DM_Debug_CAN1_LastErrorCode = diag->last_error_code;
 
     Remote_Group_Step(sw, remoter.sw1, now);
-    /* 双轮测试固件只控制 CAN1 的 0x200，摇杆不驱动 3、4 号。 */
-    if (REMOTE_3508_TEST_ONLY) return;
-
+    /* 3、4 号各自按遥控和电机反馈接管，不依赖 5 号或双轮的运行状态。 */
     axis_step(0U, remoter.ch1, sw != 0U, centered, now);
     axis_step(1U, remoter.ch2, sw != 0U, centered, now);
+#if REMOTE_DM5_INSTALLED
+    /* 按任务次数轮换，某一周期跨越两个 tick 也不会让某轴长期失去发送机会。 */
+    axis_tx_slot ^= 1U;
+#endif
     DM_Debug_GuardState[0] = (uint8_t)axis_guard[0].state;
     DM_Debug_GuardState[1] = (uint8_t)axis_guard[1].state;
 }

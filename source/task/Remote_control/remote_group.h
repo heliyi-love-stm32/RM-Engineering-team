@@ -3,13 +3,14 @@
 
 #include <stdint.h>
 
-/* 台架只接 CAN1 的两台 3508 时置 1。恢复整机前置 0 并重新编译。 */
-#ifndef REMOTE_3508_TEST_ONLY
-#define REMOTE_3508_TEST_ONLY 1
+/* CAN1 的 1～4 号独立工作。此项只表示 CAN1 的 5 号是否实际安装。 */
+#ifndef REMOTE_DM5_INSTALLED
+#define REMOTE_DM5_INSTALLED 1
 #endif
-#if REMOTE_3508_TEST_ONLY != 0 && REMOTE_3508_TEST_ONLY != 1
-#error "REMOTE_3508_TEST_ONLY must be 0 or 1"
+#if REMOTE_DM5_INSTALLED != 0 && REMOTE_DM5_INSTALLED != 1
+#error "REMOTE_DM5_INSTALLED must be 0 or 1"
 #endif
+#define GROUP_DM5_ABSENT 0xFFU
 
 typedef enum
 {
@@ -43,8 +44,23 @@ typedef enum
 
 extern volatile group_state_t Group_State;
 extern volatile group_fault_t Group_Fault;
+extern volatile uint8_t Brush_RelayOn;
 extern volatile uint8_t Group_WheelsRunning;
 extern volatile uint8_t Group_WheelFault, Group_Failures, Group_DM5State, Group_WheelsStopped;
+
+typedef enum
+{
+    BRUSH_NONE, BRUSH_START, BRUSH_STOP, BRUSH_BUS_FAULT,
+    BRUSH_FEEDBACK_LOST, BRUSH_PROTECTION, BRUSH_NOT_STOPPED, BRUSH_SEND_FAILED,
+    BRUSH_POWER_ON
+} brush_result_t;
+
+/* 每个确认的上拨只记录一次，包括未能启动的请求。 */
+typedef struct
+{
+    uint32_t edges, tick, result, can_flags, wheel_fault;
+} brush_command_t;
+extern volatile brush_command_t Brush_Command;
 
 void Remote_Group_Init(void);
 void Remote_Group_Step(uint8_t sw, uint8_t raw_sw, uint32_t now);

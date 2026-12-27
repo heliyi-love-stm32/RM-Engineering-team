@@ -18,7 +18,7 @@ typedef enum
     WHEEL_SEND_FAILED
 } wheel_fault_t;
 
-/* 双 3508 台架版供 Ozone Watch 使用。故障快照保留到下次人工启动。 */
+/* 供 Ozone Watch 使用。故障快照保留到下次人工启动。 */
 typedef struct
 {
     float reference_output_rpm;
@@ -32,6 +32,27 @@ typedef struct
 } wheel_bench_debug_t;
 
 extern volatile wheel_bench_debug_t Wheel_Debug;
+
+/* 启动后 0～1500 ms，每 100 ms 记录一组。下标 0、1 分别对应 1、2 号。
+ * command 是上一周期的电流指令，current 是反馈，均为 C620 原始计数。
+ * valid_mask 的位 0、1 标记对应反馈有效。仅查看 count 以内的记录。 */
+#define WHEEL_STARTUP_SAMPLES 16U
+typedef struct
+{
+    uint16_t elapsed_ms;
+    uint16_t valid_mask;
+    int16_t rotor_rpm[2];
+    int16_t current[2];
+    int16_t command[2];
+} wheel_startup_sample_t;
+
+typedef struct
+{
+    uint32_t sequence;
+    uint32_t count;
+    wheel_startup_sample_t samples[WHEEL_STARTUP_SAMPLES];
+} wheel_startup_log_t;
+extern volatile wheel_startup_log_t Wheel_Startup;
 
 void Friction_Wheel_Init(void);
 void Friction_Wheel_Start(uint32_t now);

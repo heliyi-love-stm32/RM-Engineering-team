@@ -1,6 +1,7 @@
 #include "friction_wheel.h"
 #include "Gimbal_Control.h"
 #include "tone_selector.h"
+#include "remote_group.h"
 
 /* 两台 3508 共用一组控制帧，数组前两项对应电机编号 1、2。 */
 DJI_motor_t DJI_Motors;
@@ -9,7 +10,7 @@ DM_motor_t DM4310_Motors[2];
 DM_motor_t Tone_Selector_Motor;
 
 /**
- * @brief 配置并注册两台 3508 和两台达妙 4310 电机。
+ * @brief 配置并注册两台 3508 和达妙 4310 电机。
  */
 void Initialize_Motors(void)
 {
@@ -44,7 +45,8 @@ void Initialize_Motors(void)
         Motor_DM_Init(&DM4310_Motors[i]);
     }
 
-    /* 拨弹盘 4310 使用 CAN1，控制 ID 为 5，反馈 / Master ID 为 0x15。 */
+    if (!REMOTE_DM5_INSTALLED) return;
+    /* 送料 4310 使用 CAN1。基础 ID 0x05，位置速度帧 0x105，反馈 0x15。 */
     Tone_Selector_Motor.can_cfg.port = CAN1_PORT;
     Tone_Selector_Motor.can_cfg.id = 5U;
     Tone_Selector_Motor.tmp.MST_ID = 0x15U;

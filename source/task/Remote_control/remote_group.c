@@ -1,5 +1,7 @@
 #include "remote_group.h"
+#include "main.h"
 #include "friction_wheel.h"
+#include "DBusSys.h"
 #include "tone_selector.h"
 #include "dm_guard.h"
 #include "can_api.h"
@@ -14,10 +16,24 @@ volatile group_state_t Group_State;
 volatile group_fault_t Group_Fault;
 volatile uint8_t Group_WheelsRunning;
 volatile uint8_t Group_WheelFault, Group_Failures, Group_DM5State, Group_WheelsStopped;
-static dm_guard_t selector;
 static uint8_t previous_switch;
+#if REMOTE_DM5_INSTALLED
+static dm_guard_t selector;
 static uint8_t previous_raw, down_allowed;
 static uint32_t recovery_start;
+static uint32_t last_position_tx;
+#define DM5_POSITION_REFRESH_MS 5U
+#endif
+volatile brush_command_t Brush_Command;
+static uint8_t stop_armed;
+volatile uint8_t Brush_RelayOn;
+
+static void brush_power(uint8_t on)
+{
+    HAL_GPIO_WritePin(BRUSH_RELAY_GPIO_Port, BRUSH_RELAY_Pin,
+                      on ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    Brush_RelayOn = on;
+}
 
 /* 1、2 号的运行锁存与 5 号状态分开。5 号超时及反向排障不复位双轮 PI。 */
 static void stop_group(group_fault_t reason)
@@ -27,9 +43,11 @@ static void stop_group(group_fault_t reason)
     Group_Fault = reason;
 }
 
+#if REMOTE_DM5_INSTALLED
 static uint8_t selector_requested(void)
 {
-    return Group_State == GROUP_STARTING || Group_State == GROUP_READY ||
+    /* 下拨前只轮询失能状态。正常完成后保持已到达的目标。 */
+    return (Group_State == GROUP_READY && selector.state == DM_RUNNING) ||
            Group_State == GROUP_MANUAL_REARM || Group_State == GROUP_FORWARD ||
            Group_State == GROUP_FAULT_REARM ||
            Group_State == GROUP_FAULT_REVERSE;
@@ -47,41 +65,55 @@ static void failed_step(group_fault_t reason)
     selector_fault(reason);
 }
 
+#endif
+
 void Remote_Group_Init(void)
 {
+    brush_power(0U);
     Group_State = GROUP_IDLE;
     Group_Fault = GROUP_NO_FAULT;
     Group_WheelFault = WHEEL_OK;
     Group_Failures = previous_switch = 0U;
+#if REMOTE_DM5_INSTALLED
     previous_raw = down_allowed = 0U;
-    Group_DM5State = DM_STOP_PENDING;
+    DM_Guard_Init(&selector, &Tone_Selector_Motor);
+    last_position_tx = 0U;
+#endif
+    stop_armed = 0U;
+    Brush_Command = (brush_command_t){0};
+    Group_DM5State = REMOTE_DM5_INSTALLED ? DM_STOP_PENDING : GROUP_DM5_ABSENT;
     Group_WheelsStopped = Group_WheelsRunning = 0U;
     Friction_Wheel_Init();
-    DM_Guard_Init(&selector, &Tone_Selector_Motor);
 }
 
+#if REMOTE_DM5_INSTALLED
 /* 中档到下档必须发生在本次双轮达速之后。提前下拨不缓存、不补执行。 */
 static void update_motion(uint8_t down, uint32_t now)
 {
     switch (Group_State)
     {
     case GROUP_STARTING:
-        if (Friction_Wheel_Ready() && selector.state == DM_RUNNING)
+        if (Friction_Wheel_Ready() && selector.state == DM_STOP_CONFIRMED)
             Group_State = GROUP_READY;
         break;
     case GROUP_SELECTOR_FAULT:
-        if (down && Friction_Wheel_Ready() && selector.state == DM_STOP_CONFIRMED)
-        {
+    case GROUP_READY:
+        if (!down) break;
+        Group_Fault = GROUP_NO_FAULT;
+        if (selector.state == DM_STOP_CONFIRMED)
             Group_State = GROUP_MANUAL_REARM;
-            Group_Fault = GROUP_NO_FAULT;
+        else if (selector.state == DM_RUNNING)
+        {
+            if (Tone_Selector_Start(0U, now))
+                Group_State = GROUP_FORWARD;
+            else
+                selector_fault(GROUP_POSITION_LIMIT);
         }
         break;
-    case GROUP_READY:
     case GROUP_MANUAL_REARM:
-        if (Group_State == GROUP_MANUAL_REARM && !Friction_Wheel_Ready())
+        if (!Friction_Wheel_Ready())
             selector_fault(GROUP_DM5_FAULT);
-        else if ((down || Group_State == GROUP_MANUAL_REARM) &&
-                 Friction_Wheel_Ready() && selector.state == DM_RUNNING)
+        else if (selector.state == DM_RUNNING)
         {
             if (Tone_Selector_Start(0U, now))
                 Group_State = GROUP_FORWARD;
@@ -93,7 +125,7 @@ static void update_motion(uint8_t down, uint32_t now)
         if (Tone_Selector_Reached(now))
         {
             Group_Failures = 0U;
-            Group_State = GROUP_READY;  /* 保持双轮 30 RPM，等下一次独立下拨。 */
+            Group_State = GROUP_READY;  /* 保持双轮目标转速，等下一次独立下拨。 */
         }
         else if (Tone_Selector_Timeout(now))
         {
@@ -131,96 +163,132 @@ static void update_motion(uint8_t down, uint32_t now)
     }
 }
 
-void Remote_Group_Step(uint8_t sw, uint8_t raw_sw, uint32_t now)
+/* 5 号独立停机。使能确认、故障和停机按 1 ms 检查，重复位置帧限频。 */
+static void selector_step(uint8_t down, uint8_t dm_ok, uint32_t now)
 {
-    uint8_t up = previous_switch == SWITCH_MIDDLE && sw == SWITCH_UP;
-    wheel_fault_t wheels = Friction_Wheel_Refresh(now);
-    /* 从下拨的首帧开始就应已放行，不能在三帧确认期间补齐转速条件。 */
-    if (!sw || raw_sw != SWITCH_DOWN || !Friction_Wheel_Ready())
-        down_allowed = 0U;
-    else if (previous_raw != SWITCH_DOWN)
-        down_allowed = previous_switch == SWITCH_MIDDLE &&
-                       (Group_State == GROUP_READY || Group_State == GROUP_SELECTOR_FAULT);
-    uint8_t down = down_allowed && previous_switch == SWITCH_MIDDLE && sw == SWITCH_DOWN;
-    previous_switch = sw;
-    previous_raw = sw ? raw_sw : 0U;
-    uint8_t bus_ok = Can_Bus_Healthy(CAN1_PORT);
-    uint8_t dm_ok = !REMOTE_3508_TEST_ONLY &&
-                    DM_Guard_Refresh(&selector, now, Can_Bus_Healthy(CAN2_PORT));
-    if (Group_WheelsRunning && (!sw || !bus_ok || wheels != WHEEL_OK))
+    group_state_t before = Group_State;
+    if (Group_WheelsRunning)
     {
-        if (!sw) stop_group(GROUP_REMOTE_LOST);
-        else if (!bus_ok) stop_group(GROUP_BUS_FAULT);
-        else
-        {
-            Group_WheelFault = (uint8_t)wheels;
-            stop_group(GROUP_WHEEL_FAULT);
-        }
-    }
-    else if (up && Group_WheelsRunning)
-    {
-        stop_group(GROUP_NO_FAULT);  /* 运行中再次上拨也可打断反转排障。 */
-    }
-    else if (up && bus_ok && wheels == WHEEL_OK && Friction_Wheel_Stopped() &&
-             (REMOTE_3508_TEST_ONLY || (dm_ok && selector.state == DM_STOP_CONFIRMED)))
-    {
-        /* 故障后必须有新的人工启动边沿。解除锁定不自动重放旧的下拨。 */
-        if (Group_Failures >= FAILURE_LIMIT) Group_Failures = 0U;
-        Group_Fault = GROUP_NO_FAULT;
-        Group_WheelFault = WHEEL_OK;
-        Friction_Wheel_Start(now);
-        Group_WheelsRunning = 1U;
-        Group_State = GROUP_STARTING;
-    }
-    else if (REMOTE_3508_TEST_ONLY)
-    {
-        /* 不进入 5 号状态机。未收到失能回执时仍保留 DM_STOP_PENDING。 */
-        if (Group_WheelsRunning && Friction_Wheel_Ready())
-            Group_State = GROUP_WHEELS_ONLY_READY;
-        else if (up && !bus_ok)
-            stop_group(GROUP_BUS_FAULT);
-        else if (up && wheels != WHEEL_OK)
-        {
-            Group_WheelFault = (uint8_t)wheels;
-            stop_group(GROUP_WHEEL_FAULT);
-        }
-    }
-    else if (Group_WheelsRunning && !dm_ok)
-    {
-        if (Group_State != GROUP_SELECTOR_FAULT && Group_State != GROUP_LOCKED)
+        if (dm_ok)
+            update_motion(down, now);
+        else if (Group_State != GROUP_STARTING && Group_State != GROUP_LOCKED &&
+                 Group_State != GROUP_SELECTOR_FAULT)
             selector_fault(GROUP_DM5_FAULT);
     }
-    else
-    {
-        update_motion(down, now);
-    }
 
-    can_status_t result = Friction_Wheel_Control(Group_WheelsRunning, now);
-    if (result != CAN_OK && Group_WheelsRunning)
-    {
-        Group_WheelFault = WHEEL_SEND_FAILED;
-        stop_group(GROUP_TX_FAULT);
-        Friction_Wheel_Control(0U, now);
-    }
-
-    Group_WheelsStopped = Friction_Wheel_Stopped();
-    if (REMOTE_3508_TEST_ONLY) return;
-
-    uint8_t enable = selector_requested();
+    uint8_t enable = dm_ok && Group_WheelsRunning && selector_requested();
     DM_Guard_Request(&selector, now, enable);
-    if (enable && selector.state == DM_RUNNING)
+    if (enable && selector.state == DM_RUNNING &&
+        (before != Group_State || now - last_position_tx >= DM5_POSITION_REFRESH_MS))
     {
-        can_status_t sent;
-        if (Group_State == GROUP_FORWARD || Group_State == GROUP_FAULT_REVERSE)
-            sent = Tone_Selector_Send();
-        else
-            sent = PosSpeed_CtrlMotorDM(&Tone_Selector_Motor,
-                                        Tone_Selector_Motor.motor_msg.motor_angle, 0.0f);
-        if (sent != CAN_OK)
+        last_position_tx = now;
+        if (Tone_Selector_Send() != CAN_OK)
         {
             selector_fault(GROUP_TX_FAULT);
             DM_Guard_Request(&selector, now, 0U);
         }
     }
     Group_DM5State = (uint8_t)selector.state;
+}
+#endif
+
+/* 毛刷独立启停。启动必须经过已确认的中档，停机允许快速回中，
+ * 但仍要求一组新鲜、连续的上档帧。任何被拒绝的边沿均不补执行。 */
+void Remote_Group_Step(uint8_t sw, uint8_t raw_sw, uint32_t now)
+{
+    wheel_fault_t fault = Friction_Wheel_Refresh(now);
+    uint8_t bus_ok = Can_Bus_Healthy(CAN1_PORT);
+    if (!sw || !Group_WheelsRunning || raw_sw == SWITCH_DOWN)
+        stop_armed = 0U;
+    else if (raw_sw == SWITCH_MIDDLE)
+        stop_armed = 1U;
+
+    uint8_t up = sw == SWITCH_UP && raw_sw == SWITCH_UP &&
+                 (previous_switch == SWITCH_MIDDLE ||
+                  (stop_armed && DBus_New_Confirmation()));
+#if REMOTE_DM5_INSTALLED
+    uint8_t dm_ok = DM_Guard_Refresh(&selector, now, bus_ok);
+    /* 首个原始下档帧就应具备许可，禁止保持下档等待条件自动补齐。 */
+    if (!sw || raw_sw != SWITCH_DOWN || !dm_ok || !Friction_Wheel_Ready())
+        down_allowed = 0U;
+    else if (previous_raw != SWITCH_DOWN)
+        down_allowed = previous_switch == SWITCH_MIDDLE &&
+                       (Group_State == GROUP_READY || Group_State == GROUP_SELECTOR_FAULT) &&
+                       (selector.state == DM_STOP_CONFIRMED || selector.state == DM_RUNNING);
+    uint8_t down = down_allowed && previous_switch == SWITCH_MIDDLE && sw == SWITCH_DOWN;
+    previous_raw = sw ? raw_sw : 0U;
+#endif
+    previous_switch = sw;
+    if (up) stop_armed = 0U;
+
+    brush_result_t result = BRUSH_NONE;
+    if (!sw)
+    {
+        if (Brush_RelayOn) brush_power(0U);
+        if (Group_WheelsRunning) stop_group(GROUP_REMOTE_LOST);
+    }
+    /* Consume the first edge even with unpowered ESCs. Never queue a motor start. */
+    else if (up && !Brush_RelayOn)
+    {
+        brush_power(1U);
+        result = BRUSH_POWER_ON;
+    }
+    else if ((Group_WheelsRunning || up) && !bus_ok)
+    {
+        result = BRUSH_BUS_FAULT;
+        Group_WheelFault = WHEEL_OK;
+        stop_group(GROUP_BUS_FAULT);
+    }
+    else if ((Group_WheelsRunning || up) && fault != WHEEL_OK)
+    {
+        result = fault == WHEEL_NO_FEEDBACK ? BRUSH_FEEDBACK_LOST : BRUSH_PROTECTION;
+        Group_WheelFault = (uint8_t)fault;
+        stop_group(GROUP_WHEEL_FAULT);
+    }
+    else if (up && Group_WheelsRunning)
+    {
+        result = BRUSH_STOP;
+        stop_group(GROUP_NO_FAULT);
+    }
+    else if (up)
+    {
+        Group_WheelFault = WHEEL_OK;
+        stop_group(GROUP_NO_FAULT);
+        if (!Friction_Wheel_Stopped())
+            result = BRUSH_NOT_STOPPED;
+        else
+        {
+            if (Group_Failures >= FAILURE_LIMIT) Group_Failures = 0U;
+            Friction_Wheel_Start(now);
+            Group_WheelsRunning = 1U;
+            Group_State = GROUP_STARTING;
+            result = BRUSH_START;
+        }
+    }
+#if !REMOTE_DM5_INSTALLED
+    else if (Group_WheelsRunning && Friction_Wheel_Ready())
+        Group_State = GROUP_WHEELS_ONLY_READY;
+#endif
+
+    /* 运行时每周期执行两路独立速度环。停止当周期就发送全零，之后持续重发。 */
+    if (Friction_Wheel_Control(Group_WheelsRunning, now) != CAN_OK &&
+        (Group_WheelsRunning || result == BRUSH_STOP))
+    {
+        result = BRUSH_SEND_FAILED;
+        Group_WheelFault = WHEEL_SEND_FAILED;
+        stop_group(GROUP_TX_FAULT);
+        Friction_Wheel_Control(0U, now);
+    }
+    Group_WheelsStopped = Friction_Wheel_Stopped();
+#if REMOTE_DM5_INSTALLED
+    selector_step(down, dm_ok, now);
+#endif
+    if (up)
+    {
+        Brush_Command.tick = now;
+        Brush_Command.result = result;
+        Brush_Command.can_flags = Can_Bus_Diagnostics[CAN1_PORT].fault_flags;
+        Brush_Command.wheel_fault = Group_WheelFault;
+        Brush_Command.edges++;
+    }
 }
