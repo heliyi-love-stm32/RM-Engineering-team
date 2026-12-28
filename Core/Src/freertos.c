@@ -437,10 +437,10 @@ void MX_FREERTOS_Init(void) {
   // uartTestHandle = osThreadNew(uart_test, NULL, &uartTest_attributes);
   // motorTestHandle = osThreadNew(motor_test, NULL,&motorTest_attributes);
   /* 六轴机械臂关节跟随与末端执行器控制循环。 */
-  jointFollowAngleHandle = osThreadNew(jointFollowAngle,NULL, &jointFollowAngle_attributes);
+  // jointFollowAngleHandle = osThreadNew(jointFollowAngle, NULL, &jointFollowAngle_attributes);
   // debug_msgHandle = osThreadNew(debug_msg_task, NULL, &debug_msg_attributes);
   /* 自动取矿行为任务。 */
-  auto_get_taskHandle = osThreadNew(auto_get_task, NULL, &auto_get_task_attributes);
+  // auto_get_taskHandle = osThreadNew(auto_get_task, NULL, &auto_get_task_attributes);
   // vofaHandle = osThreadNew(vofa_send, NULL, &vofa_attributes);
   //uart_Transmit_AngleHandle = osThreadNew(uart_Transmit_Angle, NULL, &uart_Transmit_Angle_attributes);
   /* 底盘驱动、模式切换与抬升状态机。 */
@@ -455,9 +455,7 @@ void MX_FREERTOS_Init(void) {
   View_Gimbal_TaskHandle = osThreadNew(View_Gimbal_Task, NULL, &View_Gimbal_Task_attributes);
 
   /* 机械臂复位 / 回零流程。 */
-#if !DEBUG_READ_DATA_ONLY
-  Arm_ResetHandle = osThreadNew(arm_reset_task, NULL, &Arm_Reset_attributes);
-#endif
+  // Arm_ResetHandle = osThreadNew(arm_reset_task, NULL, &Arm_Reset_attributes);
 
   // SerialPlotHandle = osThreadNew(SerialPlot, NULL, &SerialPlot_attributes);
   /* USER CODE BEGIN RTOS_THREADS */
