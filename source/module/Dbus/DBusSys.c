@@ -177,6 +177,12 @@ uint8_t DBus_Is_Connected(void)
          ((HAL_GetTick() - dbus_last_confirmed_tick) <= DBUS_ONLINE_MS);
 }
 
+/* Do not repeat stale stick samples during the longer switch dropout grace period. */
+uint8_t DBus_Sticks_Fresh(void)
+{
+  return DBus_Is_Connected() && (HAL_GetTick() - dbus_last_valid_tick <= DBUS_CONFIRM_GAP_MS);
+}
+
 uint8_t DBus_Stable_Switch(void)
 {
   return DBus_Is_Connected() ? stable_switch : 0U;

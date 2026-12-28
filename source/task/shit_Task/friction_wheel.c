@@ -12,6 +12,7 @@
 #define SPIKE_CEILING_RPM       (MAX_ROTOR_RPM + P19_RATIO)
 #define SPIKE_CONFIRM_MS        3U
 #define RAMP_MS                 800U /* 毛刷模式下，目标速度从 0 平滑爬升到设定值的时间 */
+#define STOP_RAMP_MS           1000U /* 停机时将当前转速目标平滑降到 0 的时间 */
 #define BRUSH_START_MAX_MS      3000U /* 毛刷启动状态允许持续的最长时间 */
 #define BRUSH_DIP_MS             1000U /* 摩擦轮短时负载跌速后允许恢复跟踪的时间 */
 #define BRUSH_MIN_PROGRESS_RPM  (80.0f * P19_RATIO) /* Keep the original dip threshold below 50 RPM. */
@@ -52,11 +53,12 @@ typedef struct
 } wheel_t;
 
 static wheel_t wheels[2];
-static uint8_t running, zero_sent;
+static uint8_t running, braking, zero_sent;
 static uint8_t m2_start_allowed;
 static uint8_t m2_motion_frames;
-static uint32_t start_tick, last_control;
+static uint32_t start_tick, stop_tick, last_control;
 static uint8_t spike_pending[2];
+static float stop_start_rpm[2];
 
 static inline float wheel_feedback_rpm(uint8_t i)
 {
@@ -89,9 +91,10 @@ void Friction_Wheel_Init(void)
 {
     spike_pending[0] = spike_pending[1] = 0U;
     wheels[0] = wheels[1] = (wheel_t){0};
-    running = zero_sent = m2_start_allowed = 0U;
+    running = braking = zero_sent = m2_start_allowed = 0U;
     Wheel_Startup.count = Wheel_Startup.sequence = 0U;
-    ramp_elapsed = 0U;
+    ramp_elapsed = stop_tick = 0U;
+    stop_start_rpm[0] = stop_start_rpm[1] = 0.0f;
     Wheel_Debug = (wheel_bench_debug_t){0};
 }
 
@@ -100,6 +103,7 @@ void Friction_Wheel_Start(uint32_t now)
     ramp_elapsed = 0U;
     Wheel_Debug = (wheel_bench_debug_t){0};
     running = 1U;
+    braking = 0U;
     m2_start_allowed = 1U;
     m2_motion_frames = 0U;
     zero_sent = 0U;
@@ -121,9 +125,21 @@ void Friction_Wheel_Start(uint32_t now)
 
 uint8_t Friction_Wheel_Ready(void)
 {
-    return running && wheels[0].started && wheels[1].started &&
+    return running && !braking && wheels[0].started && wheels[1].started &&
            wheels[0].feedback.valid && wheels[1].feedback.valid &&
            wheels[0].ready && wheels[1].ready;
+}
+
+uint8_t Friction_Wheel_Braking(void)
+{
+    return braking;
+}
+
+uint8_t Friction_Wheel_Online(void)
+{
+    /* Refresh 每周期更新 valid；它表示两台电机都在反馈超时窗口内收到有效帧，
+     * 不表示电机已达到启动转速。启动转速仍由 Friction_Wheel_Ready 单独判断。 */
+    return wheels[0].feedback.valid && wheels[1].feedback.valid;
 }
 
 /* DJI 没有失能状态位，仅确认已发零电流且两轮反馈低速、低电流。 */
@@ -171,6 +187,10 @@ static wheel_fault_t check_wheel(uint8_t i, uint8_t updated, uint32_t now)
      * No drive or feed permission while waiting. Never extend on stale feedback. */
     if (!running) spike_pending[i] = 0U;
 
+    if (braking)
+    {
+        return w->feedback.valid ? WHEEL_OK : WHEEL_NO_FEEDBACK;
+    }
     if (!running)
     {
         update_stopped(w, updated, rpm, current);
@@ -216,7 +236,7 @@ wheel_fault_t Friction_Wheel_Refresh(uint32_t now)
     Motor_DJI_Refresh(&DJI_Motors);
     __set_PRIMASK(mask);
 
-    if (running) record_startup(now - start_tick);
+    if (running && !braking) record_startup(now - start_tick);
     wheel_fault_t first = check_wheel(0U, updated[0], now);
     wheel_fault_t second = check_wheel(1U, updated[1], now);
     for (uint8_t i = 0; i < 2; ++i)
@@ -308,30 +328,102 @@ can_status_t Friction_Wheel_Control(uint8_t run, uint32_t now)//
     uint32_t dt = now - last_control;
     if (dt > 10U) dt = 10U;
     last_control = now; 
-    if (!run) running = m2_start_allowed = 0U;
-
-    float reference = TARGET_ROTOR_RPM;
-    /* 启动时用平滑斜坡，停止路径不经过斜坡。两轮共用速度目标，各自闭环。 */
-    ramp_elapsed = running ? ramp_elapsed + dt : 0U;
-    if (ramp_elapsed > RAMP_MS) ramp_elapsed = RAMP_MS;
-    float x = (float)ramp_elapsed / RAMP_MS;
-    reference *= x * x * (3.0f - 2.0f * x);
-    Wheel_Debug.reference_output_rpm = reference / P19_RATIO;
-
-    for (uint8_t i = 0; i < 2; ++i)
+    if (!run && running && !braking)
     {
-        wheel_t *w = &wheels[i];
-        if (running && !spike_pending[0] && !spike_pending[1])
+        braking = 1U;
+        m2_start_allowed = 0U;
+        stop_tick = now;
+        ramp_elapsed = 0U;
+        for (uint8_t i = 0; i < 2; ++i)
         {
-            float forward_limit = i == 1U ? m2_forward_limit(now) : w->limit;
-            w->output = wheel_pi(w, wheel_feedback_rpm(i), reference, dt, forward_limit);
-        }
-        else
-        {
-            w->integral = 0.0f;
-            w->output = 0;
+            stop_start_rpm[i] = wheel_feedback_rpm(i);
+            wheels[i].integral = 0.0f;
         }
     }
+
+    if (braking && (!wheels[0].feedback.valid || !wheels[1].feedback.valid))
+    {
+        /* 失去任一速度反馈时不再闭环制动，退回零电流并等待停稳反馈恢复。 */
+        braking = 0U;
+        running = 0U;
+        wheels[0].integral = wheels[1].integral = 0.0f;
+        wheels[0].output = wheels[1].output = 0;
+    }
+
+    if (braking)
+    {
+        uint32_t elapsed = now - stop_tick;
+        float x = elapsed >= STOP_RAMP_MS ? 1.0f : (float)elapsed / STOP_RAMP_MS;
+        float remaining = 1.0f - x * x * (3.0f - 2.0f * x);
+        float reference_sum = 0.0f;
+        uint8_t stopped = 1U;
+
+        for (uint8_t i = 0; i < 2; ++i)
+        {
+            wheel_t *w = &wheels[i];
+            float rpm = wheel_feedback_rpm(i);
+            float reference = stop_start_rpm[i] * remaining;
+            reference_sum += reference;
+            if (fabsf(rpm) <= STOP_ROTOR_RPM)
+            {
+                w->integral = 0.0f;
+                w->output = 0;
+                continue;
+            }
+
+            int16_t command = wheel_pi(w, rpm, reference, dt, w->limit);
+            /* 制动电流只允许与当前转动方向相反，避免减速时反而重新加速。 */
+            if ((rpm > 0.0f && command > 0) || (rpm < 0.0f && command < 0))
+            {
+                command = 0;
+                w->integral = 0.0f;
+            }
+            w->output = command;
+            stopped = 0U;
+        }
+
+        Wheel_Debug.reference_output_rpm = 0.5f * reference_sum / P19_RATIO;
+        if (stopped)
+        {
+            braking = 0U;
+            running = 0U;
+            wheels[0].integral = wheels[1].integral = 0.0f;
+            wheels[0].output = wheels[1].output = 0;
+        }
+    }
+    else if (running)
+    {
+        float reference = TARGET_ROTOR_RPM;
+        /* 启动时两轮共用平滑速度斜坡；正常运行沿用原 PI 控制。 */
+        ramp_elapsed += dt;
+        if (ramp_elapsed > RAMP_MS) ramp_elapsed = RAMP_MS;
+        float x = (float)ramp_elapsed / RAMP_MS;
+        reference *= x * x * (3.0f - 2.0f * x);
+        Wheel_Debug.reference_output_rpm = reference / P19_RATIO;
+
+        for (uint8_t i = 0; i < 2; ++i)
+        {
+            wheel_t *w = &wheels[i];
+            if (!spike_pending[0] && !spike_pending[1])
+            {
+                float forward_limit = i == 1U ? m2_forward_limit(now) : w->limit;
+                w->output = wheel_pi(w, wheel_feedback_rpm(i), reference, dt, forward_limit);
+            }
+            else
+            {
+                w->integral = 0.0f;
+                w->output = 0;
+            }
+        }
+    }
+    else
+    {
+        ramp_elapsed = 0U;
+        Wheel_Debug.reference_output_rpm = 0.0f;
+        wheels[0].integral = wheels[1].integral = 0.0f;
+        wheels[0].output = wheels[1].output = 0;
+    }
+
     int16_t motor_1_command = running ? (int16_t)(-wheels[0].output) : 0;
     can_status_t status = set_motor_parameter(&DJI_Motors, motor_1_command, wheels[1].output, 0, 0);
     zero_sent = !running && status == CAN_OK;

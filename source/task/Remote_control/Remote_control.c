@@ -5,6 +5,7 @@
 #include "remote_gimbal.h"
 #include "remote_group.h"
 #include "can_api.h"
+#include "twin_tx.h"
 
 static dm_guard_t axis_guard[2];
 static uint8_t tracking[2];
@@ -136,7 +137,8 @@ void Remote_Control_Step(void)
 
     Can_Bus_Service(CAN1_PORT, allow_recovery);//处理 CAN1 帧
     Can_Bus_Service(CAN2_PORT, allow_recovery);//处理 CAN2 帧
-    Can_Bus_Service(CAN3_PORT, allow_recovery);//处理 CAN3 帧
+    Can_Bus_Service(CAN3_PORT, allow_recovery);
+    Twin_Tx_Step(now, DBus_Sticks_Fresh(), remoter.ch4, remoter.ch3);
     const volatile can_bus_diagnostics_t *diag = &Can_Bus_Diagnostics[CAN1_PORT];
     DM_Debug_CAN1_TxFree = diag->tx_free;
     DM_Debug_CAN1_TxErrorCount = diag->tx_error_count;

@@ -29,6 +29,7 @@ void get_dr16_data(rc_info_t *rc, uint8_t buff[]);
 uint8_t DBus_Init(void);
 void DBus_Refresh(void);
 uint8_t DBus_Is_Connected(void);
+uint8_t DBus_Sticks_Fresh(void);
 /* 左拨杆连续三帧确认后的档位。启动未确认、异常或失联时返回 0。 */
 uint8_t DBus_Stable_Switch(void);
 /* 在线且右摇杆两轴连续三个有效帧均在死区内。 */

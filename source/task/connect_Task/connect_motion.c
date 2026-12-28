@@ -25,7 +25,7 @@
 
 /* 各类保护和控制参数 */
 #define MAX_GAP_MS 20U           /* CAN反馈最大间隔 */
-#define STALL_MS 150U            /* 堵转检测时间 */
+#define STALL_MS 1500U            /* 堵转检测时间 */
 #define ARM_MS 100U              /* 初始化稳定时间 */
 #define SWITCH_MS 20U            /* 拨杆切换滤波时间 */
 #define TRAVEL_TIMEOUT_MS 30000U /* 运动最大超时时间 30秒 */
@@ -55,9 +55,9 @@ typedef struct {
 
 static const profile_t profile[2] = {
     /* 丝杆参数 */
-    {CONNECT_P19, CONNECT_SCREW_TURNS, 5.0f, 20.0f, 1900.0f, 750.0f},
+    {CONNECT_P19, CONNECT_SCREW_TURNS, 5.0f, 20.0f, 2500.0f, 750.0f},
     /* 齿轮参数 */
-    {CONNECT_P36, CONNECT_GEAR_DEGREES / 360.0f, 6.0f, 48.0f, 1300.0f, 300.0f}
+    {CONNECT_P36, CONNECT_GEAR_DEGREES / 360.0f, 6.0f, 48.0f, 2000.0f, 300.0f}
 };
 
 /**

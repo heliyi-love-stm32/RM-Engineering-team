@@ -16,7 +16,7 @@
 #define DM_REMOTE_KP 10.0f
 #define DM_REMOTE_KD 1.0f
 #define DM_PITCH_AXIS 1U  /* DM4 */
-#define DM_PITCH_GAIN_SCALE 1.25f
+#define DM_PITCH_GAIN_SCALE 2.5f
 
 /* MIT 中位置项与速度项共享同一驱动力。限制目标领先量，避免摇杆积分跑远。 */
 #define DM_REMOTE_LEAD_RAD (DM_REMOTE_MAX_SPEED_RAD_S * DM_REMOTE_KD / DM_REMOTE_KP)

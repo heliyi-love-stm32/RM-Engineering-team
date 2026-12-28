@@ -57,8 +57,8 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
-#define BRUSH_RELAY_Pin GPIO_PIN_2
-#define BRUSH_RELAY_GPIO_Port GPIOA
+#define BRUSH_RELAY_Pin GPIO_PIN_13
+#define BRUSH_RELAY_GPIO_Port GPIOE
 #define POWER_5V_Pin GPIO_PIN_15
 #define POWER_5V_GPIO_Port GPIOC
 #define ACC_CS_Pin GPIO_PIN_0

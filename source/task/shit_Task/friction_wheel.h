@@ -57,6 +57,9 @@ extern volatile wheel_startup_log_t Wheel_Startup;
 void Friction_Wheel_Init(void);
 void Friction_Wheel_Start(uint32_t now);
 wheel_fault_t Friction_Wheel_Refresh(uint32_t now);
+/* 两台电机均有有效反馈；调用前应先执行 Friction_Wheel_Refresh。 */
+uint8_t Friction_Wheel_Online(void);
+uint8_t Friction_Wheel_Braking(void);
 uint8_t Friction_Wheel_Ready(void);
 uint8_t Friction_Wheel_Stopped(void);
 can_status_t Friction_Wheel_Control(uint8_t run, uint32_t now);

@@ -9,6 +9,7 @@
 #define SWITCH_UP 1U
 #define SWITCH_DOWN 2U
 #define SWITCH_MIDDLE 3U
+#define BRUSH_POWER_SETTLE_MS 1000U /* 继电器上电后留出驱动器启动和反馈建立时间 */
 #define RECOVERY_PREPARE_MS 500U
 #define FAILURE_LIMIT 2U
 
@@ -25,6 +26,14 @@ static uint32_t recovery_start;
 volatile brush_command_t Brush_Command;
 static uint8_t stop_armed;
 volatile uint8_t Brush_RelayOn;
+/* 上拨循环状态：继电器上电后等待并检查反馈；检查失败须回中解锁；
+ * 在线检查成功后，wheels_started_once 记录本轮是否已启动过摩擦轮，
+ * 用来区分“启动”边沿和“停机后切断继电器”边沿；power_off_pending
+ * 则等待速度反馈确认停稳后再执行第四步断电。 */
+static uint32_t brush_power_tick, startup_command_tick, power_off_command_tick;
+static uint8_t startup_pending, startup_blocked, startup_verified;
+static uint8_t wheels_started_once, startup_log_pending;
+static uint8_t power_off_pending, power_off_log_pending;
 
 static void brush_power(uint8_t on)
 {
@@ -77,6 +86,10 @@ void Remote_Group_Init(void)
     DM_Guard_Init(&selector, &Tone_Selector_Motor);
 #endif
     stop_armed = 0U;
+    brush_power_tick = startup_command_tick = power_off_command_tick = 0U;
+    startup_pending = startup_blocked = startup_verified = 0U;
+    wheels_started_once = startup_log_pending = 0U;
+    power_off_pending = power_off_log_pending = 0U;
     Brush_Command = (brush_command_t){0};
     Group_DM5State = REMOTE_DM5_INSTALLED ? DM_STOP_PENDING : GROUP_DM5_ABSENT;
     Group_WheelsStopped = Group_WheelsRunning = 0U;
@@ -190,10 +203,14 @@ static void selector_step(uint8_t down, uint8_t dm_ok, uint32_t now)
 }
 #endif
 
-/* 毛刷独立启停。启动必须经过已确认的中档，停机允许快速回中，
- * 但仍要求一组新鲜、连续的上档帧。任何被拒绝的边沿均不补执行。 */
+/* 上拨边沿（每次之间须回中）按四步循环：
+ * 1. 拉高继电器，等待 1 秒并检查两台 3508 在线；
+ * 2. 在线确认后启动摩擦轮；3. 再次上拨后将速度目标在约 1 秒内降为 0；
+ * 4. 再次上拨请求断电，待反馈确认摩擦轮停稳后拉低继电器。
+ * 其他拨杆行为（包括拨弹盘的下拨控制）仍走原有逻辑。 */
 void Remote_Group_Step(uint8_t sw, uint8_t raw_sw, uint32_t now)
 {
+    /* Refresh 先更新两台电机反馈的有效状态；在线检查使用本周期刷新后的结果。 */
     wheel_fault_t fault = Friction_Wheel_Refresh(now);
     uint8_t bus_ok = Can_Bus_Healthy(CAN1_PORT);
     if (!sw || !Group_WheelsRunning || raw_sw == SWITCH_DOWN)
@@ -226,35 +243,148 @@ void Remote_Group_Step(uint8_t sw, uint8_t raw_sw, uint32_t now)
     if (up) stop_armed = 0U;
 
     brush_result_t result = BRUSH_NONE;
+    uint8_t start_request = up;
+    uint8_t first_power_on = 0U;
+    uint8_t first_power_off = 0U;
+    uint8_t startup_result_ready = 0U;
+    uint8_t power_off_result_ready = 0U;
     if (!sw)
     {
+        /* 遥控掉线时清除所有等待/锁定状态，并按原有失联保护关闭继电器。 */
+        startup_pending = startup_blocked = startup_verified = 0U;
+        wheels_started_once = startup_log_pending = 0U;
+        power_off_pending = power_off_log_pending = 0U;
         if (Brush_RelayOn) brush_power(0U);
         if (Group_WheelsRunning) stop_group(GROUP_REMOTE_LOST);
     }
-    /* Consume the first edge even with unpowered ESCs. Never queue a motor start. */
-    else if (up && !Brush_RelayOn)
+    else if (power_off_pending)
     {
-        brush_power(1U);
-        result = BRUSH_POWER_ON;
+        start_request = 0U;
+        result = BRUSH_NOT_STOPPED;
+        if (Friction_Wheel_Stopped())
+        {
+            brush_power(0U);
+            startup_verified = wheels_started_once = 0U;
+            power_off_pending = 0U;
+            first_power_off = 1U;
+            power_off_result_ready = 1U;
+            result = BRUSH_POWER_OFF;
+        }
     }
-    else if ((Group_WheelsRunning || up) && !bus_ok)
+    else
+    {
+        if (sw == SWITCH_MIDDLE && raw_sw == SWITCH_MIDDLE)
+        {
+            /* 回中既取消尚未完成的上电等待，也为在线检查失败后的人工重试解锁。 */
+            if (startup_pending) startup_log_pending = 0U;
+            startup_pending = 0U;
+            startup_blocked = 0U;
+        }
+
+        if (up && !Brush_RelayOn)
+        {
+            /* 第一次上拨只给继电器上电并启动等待计时，不立即给摩擦轮发启动目标。 */
+            brush_power(1U);
+            brush_power_tick = now;
+            startup_pending = 1U;
+            startup_blocked = startup_verified = 0U;
+            startup_command_tick = now;
+            startup_log_pending = 1U;
+            first_power_on = 1U;
+            start_request = 0U;
+            result = BRUSH_POWER_ON;
+        }
+        else if (up && startup_verified && wheels_started_once && !Group_WheelsRunning)
+        {
+            start_request = 0U;
+            power_off_pending = 1U;
+            power_off_command_tick = now;
+            power_off_log_pending = 1U;
+            result = BRUSH_NOT_STOPPED;
+            if (Friction_Wheel_Stopped())
+            {
+                brush_power(0U);
+                startup_verified = wheels_started_once = 0U;
+                power_off_pending = 0U;
+                first_power_off = 1U;
+                power_off_result_ready = 1U;
+                result = BRUSH_POWER_OFF;
+            }
+        }
+        else if (up && !startup_verified && !startup_blocked && !startup_pending)
+        {
+            /* 继电器仍然上电但还没有通过检查时，新上拨从头开始一秒等待。 */
+            startup_pending = 1U;
+            brush_power_tick = now;
+            startup_command_tick = now;
+            startup_log_pending = 1U;
+            start_request = 0U;
+        }
+
+        if (startup_pending)
+        {
+            start_request = 0U;
+            if (sw != SWITCH_UP || raw_sw != SWITCH_UP)
+            {
+                /* 等待期间拨杆离开上档则取消这次启动，之后必须产生新的上拨边沿。 */
+                startup_pending = 0U;
+                startup_log_pending = 0U;
+            }
+            else if (now - brush_power_tick >= BRUSH_POWER_SETTLE_MS)
+            {
+                startup_pending = 0U;
+                startup_result_ready = 1U;
+                if (!bus_ok)
+                {
+                    /* CAN 总线异常时保留继电器电源，但禁止本次启动，回中后才可重试。 */
+                    startup_blocked = 1U;
+                    Group_WheelFault = WHEEL_OK;
+                    stop_group(GROUP_BUS_FAULT);
+                    result = BRUSH_BUS_FAULT;
+                }
+                else if (!Friction_Wheel_Online())
+                {
+                    /* 任一 3508 没有新鲜反馈即判失败；保持继电器高电平并锁住启动。 */
+                    startup_blocked = 1U;
+                    Group_WheelFault = WHEEL_NO_FEEDBACK;
+                    stop_group(GROUP_WHEEL_FAULT);
+                    result = BRUSH_FEEDBACK_LOST;
+                }
+                else
+                {
+                    /* 第一次上拨只完成上电检查；下一次有效上拨才启动摩擦轮。 */
+                    startup_verified = 1U;
+                    result = BRUSH_POWER_ON;
+                }
+            }
+        }
+        /* 检查失败后，即使拨杆一直保持上档，也不自动重复检查或启动。 */
+        if (startup_blocked) start_request = 0U;
+    }
+
+    if (!sw || first_power_on || first_power_off || startup_pending || startup_blocked)
+    {
+        /* 失联/上电/等待/锁定阶段均不进入后面的摩擦轮启动/停止切换逻辑。 */
+    }
+    else if ((Group_WheelsRunning || start_request || Friction_Wheel_Braking()) && !bus_ok)
     {
         result = BRUSH_BUS_FAULT;
         Group_WheelFault = WHEEL_OK;
         stop_group(GROUP_BUS_FAULT);
     }
-    else if ((Group_WheelsRunning || up) && fault != WHEEL_OK)
+    else if ((Group_WheelsRunning || start_request || Friction_Wheel_Braking()) &&
+             fault != WHEEL_OK)
     {
         result = fault == WHEEL_NO_FEEDBACK ? BRUSH_FEEDBACK_LOST : BRUSH_PROTECTION;
         Group_WheelFault = (uint8_t)fault;
         stop_group(GROUP_WHEEL_FAULT);
     }
-    else if (up && Group_WheelsRunning)
+    else if (start_request && Group_WheelsRunning)
     {
         result = BRUSH_STOP;
         stop_group(GROUP_NO_FAULT);
     }
-    else if (up)
+    else if (start_request)
     {
         Group_WheelFault = WHEEL_OK;
         stop_group(GROUP_NO_FAULT);
@@ -266,6 +396,7 @@ void Remote_Group_Step(uint8_t sw, uint8_t raw_sw, uint32_t now)
             Friction_Wheel_Start(now);
             Group_WheelsRunning = 1U;
             Group_State = GROUP_STARTING;
+            wheels_started_once = 1U;
             result = BRUSH_START;
         }
     }
@@ -276,7 +407,7 @@ void Remote_Group_Step(uint8_t sw, uint8_t raw_sw, uint32_t now)
 
     /* 运行时每周期执行两路独立速度环。停止当周期就发送全零，之后持续重发。 */
     if (Friction_Wheel_Control(Group_WheelsRunning, now) != CAN_OK &&
-        (Group_WheelsRunning || result == BRUSH_STOP))
+        (Group_WheelsRunning || result == BRUSH_STOP || Friction_Wheel_Braking()))
     {
         result = BRUSH_SEND_FAILED;
         Group_WheelFault = WHEEL_SEND_FAILED;
@@ -294,5 +425,22 @@ void Remote_Group_Step(uint8_t sw, uint8_t raw_sw, uint32_t now)
         Brush_Command.can_flags = Can_Bus_Diagnostics[CAN1_PORT].fault_flags;
         Brush_Command.wheel_fault = Group_WheelFault;
         Brush_Command.edges++;
+    }
+    if (startup_result_ready && startup_log_pending)
+    {
+        /* 将延迟得到的在线检查/启动结果写回触发这次等待的上拨记录。 */
+        Brush_Command.tick = startup_command_tick;
+        Brush_Command.result = result;
+        Brush_Command.can_flags = Can_Bus_Diagnostics[CAN1_PORT].fault_flags;
+        Brush_Command.wheel_fault = Group_WheelFault;
+        startup_log_pending = 0U;
+    }
+    if (power_off_result_ready && power_off_log_pending)
+    {
+        Brush_Command.tick = power_off_command_tick;
+        Brush_Command.result = result;
+        Brush_Command.can_flags = Can_Bus_Diagnostics[CAN1_PORT].fault_flags;
+        Brush_Command.wheel_fault = Group_WheelFault;
+        power_off_log_pending = 0U;
     }
 }
