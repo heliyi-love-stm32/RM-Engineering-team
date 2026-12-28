@@ -1,4 +1,5 @@
 #include "Watchdog_Task.h"
+#include "twin_rx.h"
 
 #include "Chassis_Task.h"
 #include "DBusSys.h"
@@ -244,6 +245,11 @@ static void Watchdog_CheckRc(Watchdog_State_t *st, uint32_t now_ms)
         return;
     }
 
+#if TWIN_CHASSIS_ENABLE
+    /* No local DBUS receiver is needed. A steady stick still sends fresh frames. */
+    st->rc_offline = !Twin_Rx_Online();
+    return;
+#endif
     rc_info_t rc_snapshot = remoter;
 
     if (memcmp(&rc_snapshot, &st->last_rc, sizeof(rc_snapshot)) != 0) {

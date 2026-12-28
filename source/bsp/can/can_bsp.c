@@ -1,4 +1,5 @@
 #include "can_struct.h"
+#include "twin_rx.h"
 #include "can_api.h"
 #include "can_bsp.h"
 // #include "MotorTool.h"
@@ -48,11 +49,11 @@ void can_filter_init(void)
 	FDCAN_FilterTypeDef fdcan2_filter;
 
 	fdcan2_filter.IdType = FDCAN_STANDARD_ID;			  // 标准ID
-	fdcan2_filter.FilterIndex = 14;						  // 滤波器索引
+	fdcan2_filter.FilterIndex = 0;						  // 滤波器索引
 	fdcan2_filter.FilterType = FDCAN_FILTER_RANGE;		  // 允许接收两个ID之间
 	fdcan2_filter.FilterConfig = FDCAN_FILTER_TO_RXFIFO0; // 过滤器0关联到FIFO0
 	fdcan2_filter.FilterID1 = 0x000;
-	fdcan2_filter.FilterID2 = 0xFFF;
+	fdcan2_filter.FilterID2 = 0x7FF;
 	HAL_FDCAN_ConfigFilter(&hfdcan2, &fdcan2_filter);
 	// HAL_FDCAN_ConfigGlobalFilter(&hfdcan2, FDCAN_REJECT, FDCAN_REJECT, FDCAN_FILTER_REMOTE, FDCAN_FILTER_REMOTE);
 	HAL_FDCAN_ConfigFifoWatermark(&hfdcan2, FDCAN_CFG_RX_FIFO0, 1);
@@ -215,14 +216,23 @@ void fdcan1_rx_callback(void)
 uint8_t rx_data2[8] = {0};
 void fdcan2_rx_callback(void)
 {
-	if (fdcanx_receive(&hfdcan2, rx_data2) == NULL)
+	/* Keep CAN2 header local so another port cannot overwrite the ID or DLC. */
+	FDCAN_RxHeaderTypeDef header;
+	if (HAL_FDCAN_GetRxMessage(&hfdcan2, FDCAN_RX_FIFO0, &header, rx_data2) != HAL_OK)
 		return;
-
-	can_msg_t *msg = can_msg_find_item(&can2_rx_msg_list, fdcan_RxHeader.Identifier);
-	if (msg == NULL)
+#if TWIN_CHASSIS_ENABLE
+	if (header.IdType == FDCAN_STANDARD_ID && header.Identifier == TWIN_DRIVE_ID) {
+		uint8_t ok = header.RxFrameType == FDCAN_DATA_FRAME &&
+		             header.FDFormat == FDCAN_CLASSIC_CAN && header.DataLength == FDCAN_DLC_BYTES_8;
+		Twin_Rx_ISR(ok ? rx_data2 : NULL, HAL_GetTick());
 		return;
-	memcpy(msg->data, rx_data2, fdcan_RxHeader.DataLength);
-	msg->len = fdcan_RxHeader.DataLength;
+	}
+#endif
+	can_msg_t *msg = can_msg_find_item(&can2_rx_msg_list, header.Identifier);
+	if (msg == NULL || header.DataLength > sizeof(msg->data))
+		return;
+	memcpy(msg->data, rx_data2, header.DataLength);
+	msg->len = header.DataLength;
 	msg->cnt++;
 }
 uint8_t rx_data3[8] = {0};

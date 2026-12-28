@@ -8,6 +8,7 @@
  * unsigned tick subtraction so an RTOS tick counter wrap remains safe.
  */
 #include "Chassis_Task.h"
+#include "twin_rx.h"
 
 #include "Referee_Task.h"
 #include "arm_state_machine.h"
@@ -1119,6 +1120,25 @@ void Chassis_Task(void *argument)
     last_dbus_left_middle_right_front_active = 0U;
 
     for (;;) {
+#if TWIN_CHASSIS_ENABLE
+        /* Exclusive source. Never feed ch4 to the local reverse/rising sequences.
+         * Keep the local power-off switch and the watchdog as independent vetoes. */
+        float vx, wz;
+        g_chassis_control_source_state = CHASSIS_CONTROL_SOURCE_STATE_Twin;
+        uint8_t inhibit = Chassis_IsForcePowerOff() || remoter.sw2 == 2U;
+        Chassis_SetFrontWheelsOutputBypass(0U);
+        if (Twin_Rx_Step(inhibit, &vx, &wz)) {
+            g_chassis_mode_state = CHASSIS_MODE_STATE_Normal;
+            Rising_Normal_Mode(NULL);
+            Chassis_TwinDrive(vx, wz);
+        } else {
+            g_chassis_mode_state = CHASSIS_MODE_STATE_PowerOff;
+            Chassis_Stop();
+            Rising_Stop();
+        }
+        osDelay(Chassis_Task_Loop_Delay_MS);
+        continue;
+#endif
         const keyboard_t *active_kb = Referee_GetActiveKeyboard();
         uint8_t dbus_left_middle_right_front_active;
         Chassis_Rising_Runtime_State_t effective_rising_runtime_state;

@@ -31,6 +31,7 @@ void Chassis_Drive_Init(void);
  * @brief 关闭底盘轮电机输出（轮子停转）
  */
 void Chassis_Stop(void);
+void Chassis_TwinDrive(float vx, float wz);
 
 /**
  * @brief 设置前轮输出旁路

@@ -823,11 +823,27 @@ void Chassis_Drive_Init(void)
     Chassis_Stop();
 }
 
+static uint8_t twin_drive_active;
+
+/* Reuse the four-wheel PID, power limits and the single CAN1 output owner. */
+void Chassis_TwinDrive(float vx, float wz)
+{
+    twin_drive_active = 1U;
+    basic_vector_t motion = {.x = vx, .y = 0.0f, .wz = wz};
+    Chassis_RunMotionTarget(&motion);
+}
+
 /**
  * @brief 关闭底盘轮电机输出（轮子停转）
  */
 void Chassis_Stop(void)
 {
+    if (twin_drive_active) {
+        /* Never carry pre-dropout wheel commands through a neutral re-arm. */
+        Chassis_Wheel_LPF_Init(s_chassis_lpf, 0.8f);
+        Chassis_3508_PID_Init(s_chassis_pid);
+        twin_drive_active = 0U;
+    }
     Chassis_YawCtrl_HoldCurrentAngle();
     Chassis_ResetKeyboardMotionFilter();
 

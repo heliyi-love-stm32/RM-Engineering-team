@@ -200,6 +200,9 @@ static const char *Referee_UI_GetControlSourceText(Chassis_Control_Source_State_
         case CHASSIS_CONTROL_SOURCE_STATE_Keyboard:
             return "Keyboard";
 
+        case CHASSIS_CONTROL_SOURCE_STATE_Twin:
+            return "Twin CAN";
+
         default:
             return "Unknown";
     }

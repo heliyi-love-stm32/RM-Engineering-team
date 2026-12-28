@@ -30,6 +30,7 @@ typedef enum
     /** Commands originate from the physical DBUS remote controller. */
     CHASSIS_CONTROL_SOURCE_STATE_DBUS = 0,
     CHASSIS_CONTROL_SOURCE_STATE_Keyboard = 1,
+    CHASSIS_CONTROL_SOURCE_STATE_Twin = 2,
 } Chassis_Control_Source_State_t;
 
 typedef enum
