@@ -25,6 +25,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "IMU_Task.h"
 
 #include "chassis.h"
 
@@ -54,6 +55,16 @@ typedef StaticSemaphore_t osStaticSemaphoreDef_t;
 
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN Variables */
+static uint32_t external_imu_stack[512];
+static osStaticThreadDef_t external_imu_cb;
+static const osThreadAttr_t external_imu_attr = {
+  .name = "ExternalIMU",
+  .cb_mem = &external_imu_cb,
+  .cb_size = sizeof(external_imu_cb),
+  .stack_mem = external_imu_stack,
+  .stack_size = sizeof(external_imu_stack),
+  .priority = osPriorityNormal,
+};
 
 /* USER CODE END Variables */
 /* Definitions for IMU_TempCtrl */
@@ -82,7 +93,7 @@ const osThreadAttr_t Remoter_attributes = {
 };
 /* Definitions for Chassis */
 osThreadId_t ChassisHandle;
-uint32_t ChassisBuffer[256];
+uint32_t ChassisBuffer[512];
 osStaticThreadDef_t ChassisControlBlock;
 const osThreadAttr_t Chassis_attributes = {
   .name = "Chassis",
@@ -164,6 +175,7 @@ void MX_FREERTOS_Init(void) {
   ChassisHandle = osThreadNew(Chassis_Task, NULL, &Chassis_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
+  osThreadNew(IMU_Task, NULL, &external_imu_attr);
   /* add threads, ... */
   /* USER CODE END RTOS_THREADS */
 

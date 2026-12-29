@@ -54,6 +54,10 @@ set(CHASSIS_DIR "${PROJECT_SOURCE_DIR}/source/task/Chassis_Task")
 list(APPEND SRC_DIR_LIST
     source/task/Remoter.c
     source/task/imuTempCtrl.c
+    source/task/IMU_Task/IMU_Task.c
+    ${CHASSIS_DIR}/chassis_rising.c
+    ${CHASSIS_DIR}/chassis_track.c
+    ${CHASSIS_DIR}/chassis_leg.c
     ${CHASSIS_DIR}/chassis.c
     ${CHASSIS_DIR}/chassis_safety.c
     ${CHASSIS_DIR}/chassis_command.c

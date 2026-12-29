@@ -1,55 +1,84 @@
+/** CAN3 达妙 IMU。板载 BMI088 的航向解算独立运行。 */
 #include "IMU_Task.h"
 #include "dm_imu.h"
-#include "arm_math_types.h"
 #include "cmsis_os2.h"
+#include "task.h"
+#include <string.h>
 
 IMU_data_t IMU_data;
-int64_t IMU_data_time=0;
+static DM_imu_t device;
+static uint32_t euler_ms, gyro_ms;
+static uint8_t have_euler, have_gyro;
 
-/**
- * @brief 外置 DM-IMU 数据采集任务。
- *
- * 注册 CAN3 上的 IMU、维护统一的 IMU_data 姿态/角速度快照，并交替请求
- * 高速陀螺仪与低频欧拉角数据以兼顾实时性和绝对角度校正。
- */
+uint8_t ExternalIMUGet(IMU_data_t *out, uint32_t timeout_ms)
+{
+    taskENTER_CRITICAL();
+    uint32_t now = HAL_GetTick();
+    uint8_t valid = have_euler && have_gyro &&
+                    now - euler_ms <= timeout_ms && now - gyro_ms <= timeout_ms;
+    *out = IMU_data;
+    taskEXIT_CRITICAL();
+    return valid;
+}
+
+static void ReceiveSample(void)
+{
+    static uint8_t last_count;
+    const float rad = 3.1415f / 180.0f;
+    can_msg_t *rx = &device.imu_msg.can_msg;
+
+    // 只在新帧到达时复制，解析期间允许下一帧进入 CAN 缓冲区。
+    uint8_t data[8];
+    taskENTER_CRITICAL();
+    if (rx->cnt == last_count || rx->len != FDCAN_DLC_BYTES_8) {
+        taskEXIT_CRITICAL();
+        return;
+    }
+    last_count = rx->cnt;
+    memcpy(data, rx->data, sizeof(data));
+    taskEXIT_CRITICAL();
+
+    if (data[0] != 2U && data[0] != 3U) {
+        return;
+    }
+    IMU_UpdateData(data);
+    taskENTER_CRITICAL();
+    if (data[0] == 3U) {
+        IMU_data.Pitch = device.Angles.pitch * rad;
+        IMU_data.Yaw = device.Angles.yaw * rad;
+        IMU_data.Roll = device.Angles.roll * rad;
+        euler_ms = HAL_GetTick();
+        have_euler = 1U;
+    } else {
+        IMU_data.PitchSpeed = device.GyroscopeDataPacket.gyro[0];
+        IMU_data.RollSpeed = device.GyroscopeDataPacket.gyro[1];
+        IMU_data.YawSpeed = device.GyroscopeDataPacket.gyro[2];
+        gyro_ms = HAL_GetTick();
+        have_gyro = 1U;
+    }
+    taskEXIT_CRITICAL();
+}
+
 void IMU_Task(void *argument)
 {
-    uint8_t euler_request_div = 0U;
-
     UNUSED(argument);
-    imu = pvPortMalloc(sizeof(DM_imu_t));
-    imu->can_cfg.port = CAN3_PORT;
-    imu->can_cfg.id = 0x21;
-    imu->can_cfg.len = FDCAN_DLC_BYTES_4;
-    imu->can_cfg.port=CAN3_PORT;
-    imu->imu_msg.can_msg.id=0x22; //这个取决于上位机设置的msgid
-    DM_IMU_Init(imu);
-    osDelay(100);
-    IMU_RequestData(imu,0x21,3);    // 先请求一次欧拉角，保证 yaw 角尽快可用
+    imu = &device;
+    device.can_cfg.port = CAN3_PORT;
+    device.can_cfg.id = 0x21;
+    device.can_cfg.len = FDCAN_DLC_BYTES_4;
+    device.imu_msg.can_msg.id = 0x22;
+    taskENTER_CRITICAL();
+    DM_IMU_Init(&device);
+    taskEXIT_CRITICAL();
 
-    // 开始无限循环，持续对IMU发送命令
-    for(;;)
-    {
-        IMU_Refresh(imu);
-        IMU_data.Pitch = imu->Angles.pitch * 3.1415 /180;
-        IMU_data.Yaw = imu->Angles.yaw * 3.1415 /180;
-        IMU_data.Roll = imu->Angles.roll * 3.1415 /180;
-        IMU_data.PitchSpeed = imu->GyroscopeDataPacket.gyro[0];
-        IMU_data.RollSpeed = imu->GyroscopeDataPacket.gyro[1];
-        IMU_data.YawSpeed = imu->GyroscopeDataPacket.gyro[2];
-
-        /* yaw 闭环更依赖角速度反馈，因此这里优先以 1kHz 节奏请求 gyro，
-         * 欧拉角只作为较低频的绝对角校正。当前配置下约为 800Hz gyro / 200Hz euler。
-         */
-        if (euler_request_div == 0U) {
-            IMU_RequestData(imu, 0x21, 3U);
-            euler_request_div = 4U;
-        } else {
-            IMU_RequestData(imu, 0x21, 2U);
-            euler_request_div--;
-        }
-
-        IMU_data_time++;
-        osDelay(1);
+    uint8_t phase = 0U;
+    for (;;) {
+        ReceiveSample();
+        // 与腿部共用 CAN3，串行提交发送请求。每五次请求一次欧拉角。
+        taskENTER_CRITICAL();
+        IMU_RequestData(&device, device.can_cfg.id, phase == 0U ? 3U : 2U);
+        taskEXIT_CRITICAL();
+        phase = (phase + 1U) % 5U;
+        osDelay(1U);
     }
 }

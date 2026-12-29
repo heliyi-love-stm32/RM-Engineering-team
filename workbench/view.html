@@ -1,0 +1,228 @@
+<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>RM 27 · 底盘审阅工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.6 "Microsoft YaHei UI",sans-serif;color:#182d42;background:#fff;--blue:#205bce;--muted:#596d82}body{display:grid;grid-template-columns:206px 1fr clamp(300px,24vw,430px);height:100dvh}nav{background:#102137;color:#dae5f2;padding:24px 14px;display:flex;flex-direction:column;overflow:auto}nav b{font-size:20px;letter-spacing:1px;margin:0 8px}nav i{display:inline-block;background:#5cede0;color:#112a40;padding:0 7px;border-radius:6px;margin-right:8px;font-style:normal}small,label{font-size:12px;letter-spacing:.4px;color:var(--muted)}nav small{color:#96aec7;display:block;margin:6px 10px 23px}button,input,a{font:inherit;cursor:pointer}button,a{color:inherit;border:1px solid #d8e1eb;background:white;border-radius:8px;padding:7px 11px;text-decoration:none}button:hover,a:hover{border-color:#699aef;color:var(--blue)}nav button{width:100%;background:none;text-align:left;border:none;padding:11px 14px;margin:2px 0}nav button:hover,nav .on{background:#254260;color:white}nav .on{box-shadow:inset 3px 0 #5cede0}nav button span{font:12px Consolas;color:#64dbd3;margin-right:12px}footer{margin-top:auto;padding:18px 8px 0;font-size:12px;color:#afc2d7;overflow-wrap:anywhere}main{min-width:0;display:flex;flex-direction:column;min-height:0}header{padding:20px 24px 15px;border-bottom:1px solid #dae2eb}header button{padding:0;border:none;background:none;color:var(--blue)}h1{font-size:23px;margin:10px 0 1px}h2{margin:6px 0;font-size:21px}p{margin:8px 0 16px;color:#455b72}#port{position:relative;flex:1;overflow:hidden;background:radial-gradient(#d6e1ed 1px,transparent 1px) 0 0/19px 19px,#f6f9fc;cursor:grab;touch-action:none;user-select:none}#map{width:740px;position:absolute;transform-origin:0 0}#bar{display:flex;justify-content:center;gap:5px;border-top:1px solid #dae2eb;padding:12px;flex-wrap:wrap;font-size:13px}aside{overflow:auto;border-left:1px solid #dbe3ee;padding:24px 19px}aside label,dialog label{color:var(--blue);font-weight:bold}pre,code{font:13px/1.65 Consolas,monospace}pre{border-radius:9px;padding:13px;background:#12263e;color:#cce6f6;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}aside button,aside a,dialog button,dialog a{display:inline-block;font-size:13px;margin:4px 3px 4px 0}.primary{background:var(--blue);color:white;border-color:var(--blue)}.primary:hover{background:#1748a6;color:white}dialog{width:min(580px,96vw);border:0;border-radius:16px;padding:25px;color:inherit}dialog::backdrop{background:#0c233a66}article{border-top:1px solid #dbe3ee;padding:14px 0;overflow-wrap:anywhere}article small{display:block}.node{position:absolute;border:1px solid #c7d5e3;border-radius:13px;background:white;box-shadow:0 3px 8px #224c7610;display:flex;overflow:hidden}.node:hover{border-color:#4280df}.node button{border:0;background:none;text-align:left;flex:1;padding:13px 16px;min-width:0}.node button+button{flex:0 0 36px;padding:0;text-align:center;border-left:1px solid #dae5ef;font-size:23px;color:var(--blue)}.node b{display:block;font-size:17px}.node small{display:block;font-size:14px}.node code{font-weight:bold;color:#137c79;font-size:13px}.node.sel{outline:2px solid #346bdd;background:#eef5ff}.sel code{color:var(--blue)}.warn code,.warn b{color:#ac5015}.caption{position:absolute;font-size:15px;letter-spacing:1px;color:#516982;font-weight:bold}.strip{position:absolute;width:740px;display:flex;justify-content:space-between;padding:12px 18px;background:#e6effa;color:#244676;border-radius:10px}.panel{background:white;padding:22px;border:1px solid #d4dfeb;border-radius:14px}.panel input{width:100%;accent-color:var(--blue);vertical-align:middle}.panel label{font-size:15px}.control{display:grid;align-items:center;grid-template-columns:130px 1fr 60px;gap:15px;margin:10px 0}.panel button{margin-right:8px}.pill{display:inline-block;padding:3px 9px;background:#e2f6f3;color:#086c68;border-radius:6px;font-size:12px}.bad{color:#ad4f16;background:#fff1dc;padding:9px}svg text{font:14px Consolas,Microsoft YaHei;fill:#536b81}#info{overflow-wrap:anywhere}hr{border:0;border-top:1px solid #dce6ef;margin:20px 0}
+@media(max-width:1050px){body{grid-template-columns:156px 1fr 270px}nav{padding:16px 5px}nav b{font-size:16px}nav button{padding:10px 7px}aside{padding:14px}}
+@media(max-width:800px){body{display:block}nav{display:block;padding:8px}nav small,footer{display:none}nav b{display:block}nav button{width:auto;font-size:13px;padding:6px}main{height:78dvh;min-height:510px}header{padding:10px 14px}h1{font-size:18px}aside{border-top:1px solid #ddd}}
+
+#map.home{font-size:15px}
+.home .tabs{display:flex;gap:5px;padding:5px;background:#e4ecf5;border-radius:12px}
+.tabs button{flex:1;border:none;background:transparent;font-weight:600;padding:9px 0}
+.tabs button[aria-pressed=true]{background:#174da9;color:white;box-shadow:0 2px 5px #122d5522}
+.home .node{border-radius:12px;box-shadow:none}
+.home .node button:first-child{padding:0 18px}
+.home .node button+button{flex-basis:44px}
+.home .node.sel{background:white;outline:2px solid #2466d1}
+.home .summary button:first-child{display:flex;align-items:center;gap:15px}
+.home .summary b{font-size:16px;color:#1a4279}
+.home .lane button:first-child{display:grid;grid-template-columns:121px 188px 34px 155px 34px 1fr;align-items:center;padding:0 10px 0 15px}
+.home .lane strong{font-size:17px;display:block;line-height:1.5}
+.home .lane small{font-size:14px;margin-top:4px;white-space:nowrap}
+.home .lane em{color:#7890af;font-size:24px;font-style:normal}
+.home .part{display:flex;gap:9px;align-items:center;color:#1c395a}
+.home .part svg{width:36px;height:42px;stroke:currentColor;fill:none;stroke-width:2.3;stroke-linejoin:round;stroke-linecap:round}
+.home .result strong{color:#007362}
+.home .idle .result strong{color:#637389}
+.home .halt .result strong{color:#b44a12}
+.home .hintline{position:absolute;bottom:0;width:100%;color:#425e7c;font-size:14px;padding:11px 16px;background:#e8eff9;border-radius:8px}
+.home .caption{font-size:14px}
+
+.guide .tabs{display:flex;padding:5px;background:#e4ecf5;border-radius:12px}
+.guide .node button:first-child{display:grid;grid-template-columns:46px 143px 145px auto;align-items:center;padding:0 12px}
+.guide .node small{font-size:14px;line-height:1.6}
+.guide .node button+button{flex-basis:42px}
+.guide .stepnum{background:#e4eefc;color:#1957b8;border-radius:50%;width:32px;text-align:center;line-height:32px;font-weight:bold}
+.guide .sel .stepnum{background:#1957b8;color:white}
+.guide .sticks{display:flex;gap:8px}
+.guide .sticks b{border-radius:6px;padding:5px 9px;font-size:15px;background:#edf1f6;color:#304661}
+.guide .sticks .changed{background:#d5f3ec;color:#006b56}
+.guide .caution{position:absolute;bottom:0;width:100%;padding:12px 18px;background:#fff2dd;border-left:4px solid #c06818;color:#803d09;font-size:15px;border-radius:8px}
+#guideOpen{float:right;font-size:14px;background:#e6effc;padding:6px 12px;margin-left:6px}
+</style>
+<nav><b><i>27</i>重装底盘</b><small>RM · CHASSIS LAB</small><div id=nav></div><footer id=meta></footer></nav>
+<main><header><div id=path></div><h1 id=title></h1><small id=hint></small></header><div id=port><div id=map></div></div><div id=bar><button onclick="zoom(.8)">−</button><button id=pct onclick="zoom(1/z)">100%</button><button onclick="zoom(1.25)">＋</button><button onclick="fit()">适应全图</button><button onclick="locate()">定位选中</button></div></main>
+<aside><label>审阅详情</label><div id=info></div></aside><dialog id=dlg><button style="float:right" onclick="this.parentElement.close()">关闭</button><h2>关联代码文件</h2><div id=list></div></dialog>
+<script>
+const D=/*DATA*/, $=id=>document.getElementById(id), M=$('map'),P=$('port'), esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const [max,k,rot,rc,kp,kd,cap,ht,period,gain,out,timeout,ft,samples,normal,extend,threshold,track,scale]=D.nums
+const names=['控制全貌','四轮解算','拨杆与保护','CAN 映射','双 IMU','行驶回放','上下岛流程'],titles=['不同挡位下，底盘怎么动？','四轮目标速度推演','拨杆组合与保护条件','设备与收发标识','两路姿态数据的去向','四轮目标与反馈','上岛与下岛怎么操作？'],hints=['选择场景，再沿每一行看输入、处理和结果。点击行查看对应代码。','拖动通道推演开环指令。忽略航向补偿，数值按代码标定。','横向为左拨杆 SW1，纵向为右拨杆 SW2。点击格子看分支。','每行对应一个设备。ID 来自当前配置，在线状态未知。','上排是板载航向，下排是外置俯仰。','历史 CSV · 拖动时间轴或点曲线取样，不能代表当前车况。','按顺序查看手动操作。绿色标出拨杆变化，点 › 核对挡位。流程未做实车验证。']
+const wh=['左前 LF','左后 LR','右后 RR','右前 RF','左履带','右履带','左腿','右腿','外置 IMU'],keys=['LF','LR','RR','RF']
+let page=0,nodes=[],pick=0,historyStack=[],x=0,y=0,z=1,H,feedback=true,online=true,wi=2,idx=0,channels=[330,0,0]
+const cfg='chassis_config.h',rcfg='rising_config.h',rise='chassis_rising.c',leg='chassis_leg.c',tr='chassis_track.c',motor='chassis_motor.c',motion='chassis_motion.c',cmd='chassis_command.c',imu='IMUtool.c',ext='IMU_Task.c',db='DBusSys.h',safe='chassis_safety.c',ch='chassis.c',kin='omni_mecanum_kinematics.c',head='chassis_heading.c'
+$('meta').innerHTML='源码快照 · 只读<hr>'+esc(D.branch)+'<br>'+D.head+(D.dirty?' · 含本地修改':'')+'<br>'+D.date+'<br>未连接单片机'
+function add(a,b,w,h,title,tag,sub,desc,refs,to=-1,warn=false){
+ let i=nodes.push({title,tag,sub,desc,refs,to,a,b,w,h})-1
+ M.insertAdjacentHTML('beforeend','<div id=n'+i+' class="node '+(warn?'warn':'')+'" style="left:'+a+'px;top:'+b+'px;width:'+w+'px;height:'+h+'px"><button onclick="selectNode('+i+')"><code>'+tag+'</code><b>'+title+'</b><small>'+sub+'</small></button>'+(to>=0?'<button aria-label="展开'+title+'" onclick="selectNode('+i+');deeper('+to+')">›</button>':'')+'</div>')
+}
+function caption(a,b,s){M.insertAdjacentHTML('beforeend','<div class=caption style="left:'+a+'px;top:'+b+'px">'+s+'</div>')}
+function strip(b,s,t=''){M.insertAdjacentHTML('beforeend','<div class=strip style="top:'+b+'px"><b>'+s+'</b><span>'+t+'</span></div>')}
+function links(paths){M.innerHTML='<svg width="740" height="'+H+'" style="position:absolute"><defs><marker id="arr" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#5086b9"/></marker></defs>'+paths.map(d=>'<path d="'+d+'" stroke="#5086b9" stroke-width="2" fill="none" marker-end="url(#arr)"/>').join('')+'</svg>'}
+let scene=0
+function changeScene(j){
+ scene=j;pick=[1,3,2,0,0][j];render()
+}
+let downhill=false
+function openGuide(d){
+ downhill=d;go(6,true)
+}
+function procedure(){
+ H=587
+ let down=downhill
+ M.innerHTML='<div class=tabs>'+['上岛流程','下岛流程'].map((t,i)=>'<button aria-pressed="'+(down===!!i)+'" onclick="downhill=!!'+i+';pick=0;render();fit()">'+t+'</button>').join('')+'</div>'
+ ;['操作步骤','左拨杆　右拨杆','操作与预期响应'].forEach((v,i)=>caption([58,205,346][i],69,v))
+ let base=[[rise,'Rising_Mode_e mode'],[leg,'float angle = extend'],[cmd,'cmd.vx']]
+ let step=(title,left,right,action,effect,desc,files)=>{
+  let i=nodes.length
+  add(0,101+102*i,740,90,title,'左'+left+'挡 · 右'+right+'挡',action,desc,files,2)
+  nodes[i].cell=right==='前'?1:left==='后'?5:4
+  let stick=(v,side)=>'<b class="'+(i>0&&positions[side]!==v?'changed':'')+'">'+(side?'右':'左')+v+'</b>'
+  $('n'+i).querySelector('button').innerHTML='<span class=stepnum>'+(i+1)+'</span><b>'+title+'</b><span class=sticks>'+stick(left,0)+stick(right,1)+'</span><span><b>'+action+'</b><small>'+effect+'</small></span>'
+  positions=[left,right]
+ }
+ let positions=[]
+ if(!down){
+  step('准备','中','中','对正台阶，摇杆回中','先核对外置 IMU、履带和双腿反馈','在平地确认遥控在线。检查 rising_debug 中 imu_ready、tracks_ready、legs_ready 均有效。任一组无效时，右前挡会进入故障，双腿不提供支撑。',[[rise,'rising_debug.imu_ready ='],[rise,'if (!rising_debug'],[rcfg,'RISING_FEEDBACK_TIMEOUT_MS']])
+  step('进入上岛','中','前','右拨杆推到前挡','双腿随俯仰调节，手动控制转向','保持左中。确认 RISING_MANUAL，外置 IMU 参与腿部控制，板载航向锁定解除。此时不要切左后挡，否则履带会停止驱动。',[[rise,'if (!rising_debug'],[leg,'float angle = manual'],[cmd,'if (remote->sw2']])
+  step('手动推进','中','前','用前后摇杆 CH2 控制移动','四轮和履带同时响应，注意全速阈值','CH2 大于 '+threshold+' 时，履带目标直接跳至 '+track+'。不超过该阈值时按通道比例计算。先在有防护的低台验证方向与响应，再判断能否继续。',[[tr,'float speed'],[rcfg,'RISING_TRACK_FULL_INPUT'],[cmd,'cmd.vx']])
+  step('恢复行驶','中','中','整车停稳后，摇杆回中再切右中挡','履带停驱，双腿回到 ±'+normal+' rad','先确认所有车轮已得到稳定支撑，腿部无需承重。右拨杆回中后，双腿回到普通目标角，四轮仍接受摇杆指令。程序不会自动判断是否已上岛。',base)
+ }else{
+  step('确认支点','中','中','在台边前方停稳，摇杆回中','先核实下岛朝向、腿部行程与落点','先在有独立防坠保护的低台验证。当前工程没有规定车头或车尾先下，也没有自动判断支点。支撑几何未确认时不要越过边缘。',base)
+  step('下岛支撑','后','中','右拨杆保持中挡，左拨杆拨到后挡','双腿目标 ±'+extend+' rad，履带零电流','检查双腿反馈和实际接触。目标角不代表已经承重。右中挡若腿反馈无效，双腿会卸力，但四轮仍可能响应摇杆。',[[rise,'LegUpdate(rising_debug'],[leg,'float angle = extend'],[rcfg,'Rising_DM_Dbus_Down_Target_Angle']])
+  step('手动移车','后','中','支撑确认后，用四轮控制位置','保持左后挡，双腿维持固定目标角','只按实车已验证的方向与行程移动。此时没有履带助力，也没有俯仰自动调腿。固件不会检测台阶边缘、自动后退或判断落地。',[[rise,'TrackSend(mode'],[tr,'float speed'],[ch,'Chassis_Ctrl_Cmd_s cmd'],[leg,'float angle = manual']])
+  step('收腿','中','中','四轮落稳、腿不承重后，左拨杆回中','先让摇杆回中，双腿目标回到 ±'+normal+' rad','确认底盘不再依靠腿部支撑后再收腿。保持右中，左拨杆回中。检查两腿实际角度再恢复普通行驶。没有定时自动行驶。',[[leg,'static float FixedTarget'],[rise,'Rising_Mode_e mode'],[rcfg,'Rising_DM_Normal_Target_Angle']])
+ }
+ M.insertAdjacentHTML('beforeend','<div class=caution><b>承重时注意</b>　右后挡或遥控失联会使双腿零力矩，四轮和履带零电流。<br>'+(down?'下岛方向和收腿时机需实车确认。不要依靠停止挡保持支撑。':'右前挡下任一组反馈失效也会卸力。CH2 超过 '+threshold+' 时履带目标直接升到全速。')+'</div>')
+}
+function deeper(to){
+ if(page===6&&to===2){
+  historyStack.push({page,pick,x,y,z,online,feedback})
+  online=feedback=true;pick=nodes[pick].cell;page=2;render();fit();return
+ }
+ if(page===0&&to===2){
+ historyStack.push({page,pick,x,y,z,online,feedback})
+ online=scene!==4;feedback=true;page=2;pick=[4,5,1,7,4][scene];render();fit()
+ }else go(to,true)
+}
+function flow(){
+ H=577
+ let climb=scene===2,stop=scene>=3,lost=scene===4,extending=scene===1,angle=extending?extend:normal
+ let labels=['普通行驶','下岛支撑','手动上岛','停止挡','遥控失联']
+ let switches=['左中 · 右中','左后 · 右中','左中 · 右前','左中 · 右后','DBUS 失联'][scene]
+ let note=['四轮听摇杆，履带停，双腿收回到正常角度。','四轮仍可行驶，履带停，双腿伸到固定角度。','四轮和履带共用前后摇杆，双腿随俯仰调节。','右拨杆优先，四轮和履带电流清零，双腿卸力。','失联后停止输出，收到有效帧后按当前挡位恢复。'][scene]
+ M.innerHTML='<div class=tabs>'+labels.map((v,i)=>'<button aria-pressed="'+(i===scene)+'" onclick="changeScene('+i+')">'+v+'</button>').join('')+'</div>'
+ add(0,70,740,75,'拨杆与保护',switches,labels[scene],note+' '+(climb?'右前挡必须有外置 IMU、履带和腿的有效反馈，缺一即进入故障。':stop?'停止分支同时复位四轮速度环与航向锁定。':'中挡不要求外置 IMU 或履带在线。腿部反馈不齐时双腿不给力矩。'),[[rise,'Rising_Mode_e mode'],[safe,'DBusGetSnapshot'],[db,'#define DBUS_TIMEOUT_MS'],[ch,'bool online'],['Remoter.c','DBus_Refresh'],['freertos.c','osThreadNew(Chassis']],2)
+ $('n0').classList.add('summary')
+ $('n0').querySelector('button').innerHTML='<b>'+switches+'</b><span>'+note+'</span>'
+ ;['机构','输入 / 条件','控制逻辑','执行结果'].forEach((s,i)=>caption([17,137,359,548][i],165,s))
+ const icons=['<rect x="10" y="8" width="20" height="28" rx="4"/><path d="M16 18l4-5 4 5M20 14v12"/>'+[2,30].map(a=>[4,26].map(b=>'<rect x="'+a+'" y="'+b+'" width="8" height="14" rx="2"/>').join('')).join(''),'<rect x="1" y="11" width="38" height="22" rx="11"/><circle cx="12" cy="22" r="6"/><circle cx="28" cy="22" r="6"/><path d="M12 7h16M12 37h16"/>','<path d="M4 6h32M20 7L31 21 12 36M6 37h15"/><circle cx="31" cy="21" r="4" fill="white"/><circle cx="20" cy="7" r="4" fill="white"/>']
+ function lane(i,title,src,via,res,tag,desc,refs,to,idle=false){
+ add(0,198+i*111,740,97,title,tag,res[0],desc,refs,to)
+ let el=$('n'+(i+1));el.classList.add('lane',stop?'halt':idle?'idle':'active')
+ el.querySelector('button').innerHTML='<span class=part><svg viewBox="0 0 40 44">'+icons[i]+'</svg><strong>'+title+'</strong></span>'+[src,via,res].map((pair,j)=>'<span class="'+(j===2?'result':'')+'"><strong>'+pair[0]+'</strong><small>'+pair[1]+'</small></span>').join('<em>→</em>')
+ }
+ const cut=lost?['遥控帧无效','超时阈值 '+timeout+' ms']:['右拨杆后挡','停止优先']
+ lane(0,'四轮',stop?cut:['平移与旋转','CH2 / CH1 / −CH3'],stop?['复位速度环','清除航向锁定']:[climb?'手动控制旋转':'平移时保持航向','麦轮逆解 + PID'],stop?['零电流','无主动制动']:['跟随摇杆','单轮 ≤ '+max+' m/s'],'CAN1 · '+D.tx[0],stop?'停止时重置速度环并发送零电流，车辆仍可能滑行。':'CH2 控制前后，CH1 控制横移，CH3 反向控制旋转。'+(climb?'右前挡绕过航向保持。':'板载 BMI088 航向有效、平移且没有手动旋转时才纠偏。')+'单轮上限是软件标定值，实车速度未测。',stop?[[ch,'if (!ChassisRisingUpdate'],[motor,'void ChassisMotorStop']]:[[cmd,'cmd.vx'],[ch,'Chassis_Ctrl_Cmd_s cmd'],[motion,'void MecanumCalculate'],[head,'error = remainderf'],[motor,'void ChassisMotorSend'],['imuTempCtrl.c','Mahony_Init']],stop?3:1)
+ lane(1,'履带',stop?cut:climb?['前后摇杆','与四轮共用 CH2']:['右拨杆中挡','未进入手动上岛'],climb?['双侧速度环','两侧目标反向']:['跳过速度环','发送电流清零'],climb?['跟随 CH2','前推可达全速']:['零电流','履带不驱动'],'CAN1 · '+D.tx[4],'仅手动上岛允许驱动履带。CH2 大于 '+threshold+' 时目标直接升到 '+track+'，否则按比例计算。下岛支撑时即使右拨杆在前挡，履带仍给零电流。',[[rise,'TrackSend(mode'],[tr,'float speed'],[rcfg,'Max_Rising_Motor_Velocity']],3,!climb)
+ lane(2,'双腿',stop?cut:climb?['外置 IMU','俯仰角与角速度']:[extending?'左拨杆后挡':'左拨杆中挡','双腿反馈有效'],stop?['关闭力矩输出','退出位置控制']:climb?['计算目标角','位置环 + 速度环']:['固定目标角','位置环 + 速度环'],stop?['零力矩','不主动支撑']:climb?['随俯仰调节','左右目标相反']:[extending?'伸腿':'收腿 / 保持','左 +'+angle+' 右 −'+angle+' rad'],'CAN3 · MIT',stop?'停止状态直接给零力矩，不会自动收腿。':climb?'读外置 IMU 计算动态目标角，再分别计算两腿力矩。':'左右目标角符号相反。切换时按当前角度决定是否使用斜坡。角度是最终目标，实际位置需查反馈。',[[leg,stop?'leg_torque[i] = active':climb?'float angle = manual':'float angle = extend'],[leg,'MIT_CtrlMotorDM'],[rise,'LegUpdate(rising_debug'],[ext,'void IMU_Task'],[rcfg,extending?'Rising_DM_Dbus_Down_Target_Angle':'Rising_DM_Normal_Target_Angle']],climb?4:2)
+ M.insertAdjacentHTML('beforeend','<div class=hintline>'+['假设反馈有效。手动旋转或板载航向失效时，四轮不做航向纠偏。','此处展示右中挡。右前挡配左后挡也能进入下岛支撑，但需外置 IMU、履带和双腿反馈都有效。','假设三组反馈均有效。点击上方拨杆栏可模拟外置 IMU 超时。','零电流不会主动刹车，零力矩也不会自动收腿。','有效帧恢复后，若右拨杆仍在停止挡，底盘继续停止。'][scene]+'</div>')
+}
+function sim(){
+ H=623
+ M.innerHTML='<div class=panel><b>摇杆输入　</b>'+['前进','横移','旋转','混合','归零'].map((v,i)=>'<button onclick="preset('+i+')">'+v+'</button>').join('')+['CH2 · 前后','CH1 · 横向','CH3 · 旋转'].map((v,i)=>'<div class=control><label>'+v+'</label><input aria-label="'+v+'" type=range min="-'+rc+'" max="'+rc+'" value="'+channels[i]+'" oninput="channels['+i+']=+this.value;calc()"><b id=v'+i+'></b></div>').join('')+'</div>'
+ caption(303,230,'↑　车头方向')
+ for(let i of [0,3,1,2])add(i<2?22:404,[0,3].includes(i)?274:401,314,108,wh[i],D.ids[i],'','轮序 '+(i+1)+'。先叠加平移与旋转，再对四轮整体等比限幅。反馈系数 '+k+'，速度环 Kp = '+gain+'，输出限幅 ±'+out+'。',[[kin,'motor_speed_out['+['MOTORLF','MOTORLB','MOTORRB','MOTORRF'][i]+']'],[motion,'LimitWheelSpeed(target'],[cfg,'CHASSIS_WHEEL_SPEED_TO_MPS'],[cmd,'cmd.wz = -'],[motion,'PID_Calc_Pos']])
+ strip(536,'<span id=ratio></span>','单轮上限 '+max+' m/s · 目标转速 '+Math.round(max/k)+' rpm')
+ caption(10,594,'物理车速还需核对轮径与额外传动比。此处不会向电机发送指令。');calc()
+}
+function preset(i){channels=[[rc,0,0],[0,rc,0],[0,0,rc],[rc,rc/2,rc/2],[0,0,0]][i];M.querySelectorAll('input').forEach((v,j)=>v.value=channels[j]);calc()}
+function calc(){
+ channels.forEach((v,i)=>$('v'+i).textContent=v)
+ let [a,b,c]=channels.map(v=>v/rc);a*=max;b*=max;c*=-rot*k
+ let l=(scale-1)*c,r=(-scale-1)*c,raw=[a+b+l,-a+b+r,a-b+l,-a-b+r],q=max/Math.max(max,...raw.map(Math.abs))
+ $('ratio').textContent='等比缩放 × '+q.toFixed(3)
+ raw.forEach((v,i)=>{let t=v*q,s=t.toFixed(3)+' m/s　·　'+Math.round(t/k)+' rpm';$('n'+i).querySelector('small').textContent=s;nodes[i].sub=s})
+ if($('info').firstChild)selectNode(pick)
+}
+function modes(){
+ H=592;M.innerHTML='<div class=panel><button onclick="online=!online;render()">DBUS　'+(online?'在线':'失联')+'</button><button onclick="feedback=!feedback;render()">外置 IMU　'+(feedback?'有效':'超时')+'</button>　假设双腿与履带反馈有效</div>'
+ ;['前挡 1','中挡 3','后挡 2'].forEach((s,i)=>{caption(142+209*i,110,'左 · '+s);caption(2,187+i*123,'右 · '+s)})
+ for(let i=0;i<9;i++){
+ let front=i<3,stop=!online||i>=6,fault=!stop&&front&&!feedback,e=i%3==2,off=stop||fault
+ let name=stop?'停止':fault?'反馈故障':e?'下岛支撑':front?'手动上岛':'普通行驶'
+ let desc=stop?(!online?'DBUS 快照失效。':'右拨杆处于停止挡。'):fault?'前挡要求三组反馈均有效，外置 IMU 超时也会阻止下岛支撑。':(front?'手动控制旋转，释放航向锁定。':'板载航向有效时可保持航向，中挡不依赖外置 IMU。')+(e?'双腿定角 ±'+extend+' rad。':front?'双腿根据俯仰调节，履带跟随 CH2。':'腿部目标 ±'+normal+' rad。')
+ add(112+i%3*209,146+Math.floor(i/3)*123,194,109,name,'SW2 '+[1,3,2][Math.floor(i/3)]+' / SW1 '+[1,3,2][i%3],off?'零电流 · 零力矩':front&&!e?'四轮 + 履带':'四轮 · 履带停',desc+(off?'四轮与履带零电流，腿部零力矩。恢复有效输入后重新按挡位判断。':''),[[rise,'Rising_Mode_e mode'],[safe,'DBusGetSnapshot'],[db,'#define DBUS_TIMEOUT_MS'],[ch,'if (!ChassisRisingUpdate'],[leg,'float angle = extend'],[leg,'leg_torque[i] = active'],[tr,'float speed'],[rcfg,'Rising_DM_Dbus_Down_Target_Angle']],-1,off)
+ }
+ strip(534,'DBUS 超时 '+timeout+' ms','上岛反馈超时阈值 '+ft+' ms · 仅模拟逻辑')
+}
+function bus(){
+ H=640;['总线','设备','主板发送 TX','主板接收 RX'].forEach((v,i)=>caption([23,150,394,575][i],3,v))
+ wh.forEach((v,i)=>{
+ let refs=i<4?[[cfg,'CHASSIS_WHEEL_FEEDBACK_ID_'+keys[i]],[motor,'void ChassisMotorSend']]:i<6?[[rcfg,'Rising_Motor_3508_'+(i===4?'Left':'Right')+'_id'],[tr,'rx->id']]:i<8?[[rcfg,'DM_l0010l_Master_ID_'+(i===6?'Left':'Right')],[leg,'leg[i].can_cfg.id']]:[[ext,'device.can_cfg.id']]
+ add(0,40+i*58,740,50,v,'CAN'+(i<6?1:3),'TX '+D.tx[i]+'　→　RX '+D.ids[i],i<6?'分组控制槽位 '+(i%4+1)+'。反馈 ID 对应电调报文，实际收帧频率需要运行记录核实。':i<8?'发往从机 ID，按主控 ID 接收反馈。':'外置 IMU 的请求与响应 ID。',refs)
+ $('n'+i).querySelector('button').innerHTML='<span style="display:grid;grid-template-columns:128px 245px 180px 1fr"><code>CAN'+(i<6?1:3)+'</code><strong>'+v+'</strong><code>'+D.tx[i]+'</code><code>'+D.ids[i]+'</code></span>'
+ });strip(578,'CAN1 · 6 台　　CAN3 · 3 台','上述设备中无 CAN2 映射')
+}
+function sensors(){
+ H=500;links(['M210 126H263','M475 126H528','M210 342H263','M475 342H528'])
+ caption(0,8,'01　板载 BMI088　/　偏航角 Yaw');caption(0,224,'02　外置 DM IMU　/　俯仰角 Pitch')
+ const f=(i,...args)=>add(265*(i%3),60+216*Math.floor(i/3),210,135,...args)
+ f(0,'静止标定','GYRO',samples+' 样本','静止样本分段检查，累计满足条件后计算零偏。样本计数停在标定目标本身不能说明任务卡死。',[[imu,'#define IMU_BIAS_SAMPLES'],[imu,'gyro_correct[i] = window']])
+ f(1,'航向解算','MAHONY','角度与角速度','板载 IMU 解算后由 IMU_GetHeading 提供快照。',[[imu,'Mahony_update'],[imu,'uint8_t IMU_GetHeading']])
+ f(2,'平移纠偏','PD','输出 ±'+cap,'Kp '+kp+'，Kd '+kd+'。手动旋转优先。上岛前挡绕过锁定，航向超过 '+ht+' ms 未更新时不纠偏。',[[head,'error = remainderf'],[cmd,'IMU_GetHeading'],[cfg,'CHASSIS_HEADING_KP']])
+ f(3,'CAN3 采集',D.tx[8]+' → '+D.ids[8],'IMU_Task','读取外置俯仰和俯仰角速度。',[[ext,'device.can_cfg.id'],[ext,'ExternalIMUGet']])
+ f(4,'有效性判断','READY',ft+' ms 阈值','前挡同时检查外置姿态、履带和腿部反馈。',[[rise,'rising_debug.imu_ready ='],[rcfg,'RISING_FEEDBACK_TIMEOUT_MS']],2)
+ f(5,'腿部调节','MIT','俯仰 → 目标角','仅手动上岛使用 PitchTarget。下岛支撑走 FixedTarget 分支。',[[leg,'float angle = manual'],[leg,'static float PitchTarget']])
+ strip(446,'两路 IMU 独立使用','未读取实时姿态')
+}
+const R=D.rows
+function replay(){
+ H=555
+ if(!R.length){add(0,50,700,135,'没有可用记录','CSV','重新生成时传入 CSV 文件','需要 ms、sw2、ch1 至 ch3、yaw、四轮目标及反馈列。',[[motor,'void ChassisMotorRefresh']]);return}
+ const duration=R.at(-1).ms-R[0].ms,t=r=>(r.ms-R[0].ms)/duration, key=keys[wi]
+ let peak=Math.max(1,...R.flatMap(r=>[Math.abs(r[key]),Math.abs(r[key+'v'])])),py=v=>128-107*v/peak
+ const line=(key,color)=>'<polyline stroke="'+color+'" stroke-width="2" fill="none" points="'+R.map(r=>(48+628*t(r)).toFixed(1)+','+py(r[key]).toFixed(1)).join(' ')+'"/>'
+ M.innerHTML='<div class=panel>'+keys.map((v,i)=>'<button class="'+(i==wi?'primary':'')+'" onclick="wi='+i+';pick='+i+';render()">'+wh[i]+'</button>').join('')+'<b style="color:#235cd1">━ 目标　</b><b style="color:#008077">━ 反馈　m/s</b><svg id=chart width=694 height=265 style="display:block;cursor:crosshair">'+[peak,0,-peak].map(v=>'<text x="0" y="'+py(v)+'">'+v.toFixed(1)+'</text><path d="M48 '+py(v)+'h628" stroke="#d4dfeb"/>').join('')+line(key,'#235cd1')+line(key+'v','#008077')+'<path id=cursor stroke="#ad570b" stroke-width="2"/><text x="48" y="260">0 s</text><text x="608" y="260">'+(duration/1000).toFixed(2)+' s</text></svg><input aria-label="采样时间" type=range min=0 max="'+(R.length-1)+'" value="'+idx+'" oninput="seek(+this.value)"><div id=sample></div></div>'
+ $('chart').onclick=e=>{let u=(e.offsetX-48)/628;seek(R.reduce((a,r,i)=>Math.abs(t(r)-u)<Math.abs(t(R[a])-u)?i:a,0))}
+ keys.forEach((v,i)=>add(i*187,426,178,115,wh[i],v,'','“定位零反馈”在存在匹配样本时跳到首个目标绝对值超过 0.9 m/s 且反馈为零的采样点。两行数值依次为目标和反馈，单位 m/s。日志无法单独证明 CAN 断线或硬件故障。',[[motion,'target_speed_mps ='],[motor,'actual_speed_mps =']]))
+ let j=R.findIndex(r=>Math.abs(r[key])>0.9&&r[key+'v']===0);if(j>=0)M.querySelector('.panel').insertAdjacentHTML('afterbegin','<button style="float:right" onclick="seek('+j+')">定位零反馈</button>');seek(idx)
+}
+function seek(i){
+ idx=i;let r=R[i],ms=r.ms-R[0].ms,u=48+628*ms/(R.at(-1).ms-R[0].ms)
+ $('cursor').setAttribute('d','M'+u+' 12v232');M.querySelector('input').value=i
+ $('sample').textContent='第 '+(i+1)+' / '+R.length+' 帧　'+(ms/1000).toFixed(3)+' s　Yaw '+r.yaw.toFixed(2)+'°　SW2 '+r.sw2+'　CH1 / 2 / 3　'+[r.ch1,r.ch2,r.ch3].join(' / ')
+ keys.forEach((v,j)=>{nodes[j].sub='目标 '+r[v].toFixed(3)+'<br>反馈 '+r[v+'v'].toFixed(3);$('n'+j).querySelector('small').innerHTML=nodes[j].sub})
+ selectNode(wi)
+}
+function refs(n){return n.refs.map(([file,needle])=>{let [relative,lines]=D.files[file],path=location.protocol==='file:'?decodeURIComponent(new URL('../'+relative,location.href).pathname).replace(/^\/([a-z]:)/i,'$1'):relative,i=lines.findIndex(l=>l.includes(needle));if(i<0)console.warn(file,needle);return {path,file,i,code:i<0?'定位已变化，请重新核对源码':lines.slice(i,i+6).map((l,j)=>(i+j+1)+'  '+l).join('\n'),url:'vscode://file'+(path.startsWith('/')?'':'/')+path.split('/').map((s,i)=>i===0&&/^[a-z]:$/i.test(s)?s:encodeURIComponent(s)).join('/')+':'+(i+1)}})}
+function selectNode(i){
+ if(!nodes[i])return
+ if(page==5&&R.length&&wi!=i){wi=pick=i;render();return}
+ pick=i;let n=nodes[i],f=refs(n)[0]
+ M.querySelectorAll('.node').forEach((e,j)=>e.classList.toggle('sel',i==j))
+ $('info').innerHTML='<h2>'+n.title+'</h2><span class=pill>'+n.tag+'</span><p>'+n.sub+'</p><p>'+n.desc+'</p>'+(page==5&&R.length?'<small>'+esc(D.log)+'<br>ms = '+R[idx].ms+' · 固件版本未知</small><hr>':'')+'<button class=primary onclick="showFiles()">关联代码文件 ('+n.refs.length+')</button>'+(n.to>=0?'<button onclick="deeper('+n.to+')">展开 ›</button>':'')+'<hr><label>源码快照</label><p>'+f.file+' · L'+(f.i+1)+'</p><pre>'+esc(f.code)+'</pre><a href="'+f.url+'">在 VS Code 打开 ↗</a><p><small>快照生成后，源文件行号可能变化。</small></p>'
+}
+function showFiles(){
+ $('list').innerHTML=refs(nodes[pick]).map((f,i)=>'<article><b>'+f.file+' · L'+(f.i+1)+'</b><small>'+esc(f.path)+'</small><button onclick="copyFile(this,'+i+',0)">复制完整路径</button><button onclick="copyFile(this,'+i+',1)">复制文件名</button><a href="'+f.url+'">VS Code ↗</a><details><summary>查看代码</summary><pre>'+esc(f.code)+'</pre></details></article>').join('')
+ $('dlg').showModal()
+}
+async function copyFile(b,i,name){let f=refs(nodes[pick])[i],v=name?f.file:f.path;try{await navigator.clipboard.writeText(v);b.textContent='已复制'}catch{prompt('手动复制',v)}}
+function draw(){M.style.transform='translate('+x+'px,'+y+'px) scale('+z+')';$('pct').textContent=Math.round(z*100)+'%'}
+function fit(){z=Math.min(1.45,(P.clientWidth-38)/740,(P.clientHeight-32)/H);z=Math.max(.24,z);x=(P.clientWidth-740*z)/2;y=(P.clientHeight-H*z)/2;draw()}
+function zoom(f,a=P.clientWidth/2,b=P.clientHeight/2){let q=Math.min(3,Math.max(.22,z*f))/z;x=a-(a-x)*q;y=b-(b-y)*q;z*=q;draw()}
+function locate(){let n=nodes[pick];z=Math.max(z,1);x=P.clientWidth/2-(n.a+n.w/2)*z;y=P.clientHeight/2-(n.b+n.h/2)*z;draw()}
+let drag=null
+P.onpointerdown=e=>{if(e.target.closest('button,input,.panel,.node'))return;drag=[e.clientX-x,e.clientY-y];P.setPointerCapture(e.pointerId)}
+P.onpointermove=e=>{if(drag){x=e.clientX-drag[0];y=e.clientY-drag[1];draw()}}
+P.onpointerup=P.onpointercancel=()=>drag=null
+P.onwheel=e=>{e.preventDefault();let r=P.getBoundingClientRect();zoom(e.deltaY>0?.9:1/.9,e.clientX-r.left,e.clientY-r.top)}
+function go(i,child=false){if(child)historyStack.push({page,pick,x,y,z,online,feedback});else historyStack=[];page=i;pick=i===0?[1,3,2,0,0][scene]:i===5&&R.length?wi:0;render();fit();$('info').parentElement.scrollTop=0}
+function back(i){let t=historyStack[i];historyStack.length=i;({page,pick,x,y,z,online,feedback}=t);render();draw()}
+function render(){
+ $('nav').innerHTML=names.map((n,i)=>'<button class="'+(page===i?'on':'')+'" onclick="go('+i+')"><span>0'+(i+1)+'</span>'+n+'</button>').join('')
+ $('path').innerHTML='<button onclick="go(0)">RM 27</button>　/　'+historyStack.map((t,i)=>'<button onclick="back('+i+')">'+names[t.page]+'</button>　/　').join('')+names[page]
+ $('title').textContent=titles[page];$('hint').textContent=hints[page]+(D.changed?'　⚠ 源码已变化，流程解释与模拟需复核。':'')
+ if(page===0||page===2)$('title').insertAdjacentHTML('afterbegin','<button id=guideOpen onclick="openGuide('+(page===0&&scene===1)+')">上下岛流程 ›</button>')
+ M.classList.toggle('guide',page===6)
+ nodes=[];M.classList.toggle('home',page===0);M.innerHTML='';[flow,sim,modes,bus,sensors,replay,procedure][page]();M.style.height=H+'px';selectNode(pick)
+}
+go(0);new ResizeObserver(fit).observe(P)
+</script></html>

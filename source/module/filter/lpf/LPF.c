@@ -50,3 +50,14 @@ float filterValue_Calc(LowPassFilter *filter, float input)
     // 返回滤波后的输出值
     return output;
 }
+
+// 对齐 LPF.h 的公开接口，保留原有滤波实现和系数含义。
+void initializeFilter(LowPassFilter *filter, float alpha)
+{
+    lizeFilter_init(filter, alpha);
+}
+
+float filterValue(LowPassFilter *filter, float input)
+{
+    return filterValue_Calc(filter, input);
+}

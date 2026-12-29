@@ -56,7 +56,7 @@
 /** @brief 归一化摇杆死区，旋转超过死区时释放航向锁定。 */
 #define CHASSIS_HEADING_INPUT_DEADBAND 0.05f
 /** @brief 航向比例增益，输出为归一化旋转指令，单位 1/deg。 */
-#define CHASSIS_HEADING_KP 0.01f
+#define CHASSIS_HEADING_KP 0.02f
 /** @brief 陀螺仪阻尼增益，单位 s/deg；初始值需实车调试。 */
 #define CHASSIS_HEADING_KD 0.001f
 /** @brief 航向误差死区，单位 deg。 */

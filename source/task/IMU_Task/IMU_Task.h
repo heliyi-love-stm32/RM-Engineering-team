@@ -15,7 +15,8 @@ typedef struct
 }IMU_data_t;
 
 extern IMU_data_t IMU_data;
-extern int64_t IMU_data_time;
+// 仅在欧拉角和角速度都有效时返回 1，角度为 rad。
+uint8_t ExternalIMUGet(IMU_data_t *out, uint32_t timeout_ms);
 
 void IMU_Task(void *argument);
 #endif /* IMU_TASK_H */

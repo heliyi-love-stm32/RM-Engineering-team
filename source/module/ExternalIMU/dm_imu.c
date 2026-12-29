@@ -130,21 +130,18 @@ void IMU_UpdateQuaternion(uint8_t* pData)
  * @param imu imu结构体指针
  * @return 空
  */
-void IMU_Refresh(DM_imu_t *imu)
+void IMU_Refresh(DM_imu_t *device)
 {
-	switch(imu->imu_msg.can_msg.data[0])
-	{
-		case 1:
-			IMU_UpdateAccel(imu->imu_msg.can_msg.data);
-			break;
-		case 2:
-			IMU_UpdateGyro(imu->imu_msg.can_msg.data);
-			break;
-		case 3:
-			IMU_UpdateEuler(imu->imu_msg.can_msg.data);
-			break;
-		case 4:
-			IMU_UpdateQuaternion(imu->imu_msg.can_msg.data);
-			break;
-	}
+    IMU_UpdateData(device->imu_msg.can_msg.data);
+}
+
+void IMU_UpdateData(uint8_t *data)
+{
+    switch (data[0]) {
+        case 1: IMU_UpdateAccel(data); break;
+        case 2: IMU_UpdateGyro(data); break;
+        case 3: IMU_UpdateEuler(data); break;
+        case 4: IMU_UpdateQuaternion(data); break;
+        default: break;
+    }
 }
