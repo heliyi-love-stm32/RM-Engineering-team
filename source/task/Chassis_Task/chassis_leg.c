@@ -103,6 +103,47 @@ void LegInit(void)
     }
 }
 
+// 仅用于采样时定位疑似接触区间。阈值为未标定的反馈值，不代表足端力。
+static void ObserveLegContact(unsigned i, uint32_t now, bool fresh, bool new_frame)
+{
+    static uint32_t since[2];
+    static bool pending[2];
+    const DM_motor_t *motor = &leg[i];
+    if (fresh) {
+        rising_debug.leg_feedback_torque[i] = motor->motor_msg.torque_current;
+        rising_debug.leg_speed[i] = motor->motor_msg.motor_speed;
+    }
+    rising_debug.leg_feedback_valid[i] = fresh;
+    Leg_Contact_Debug_e *state = &rising_debug.leg_contact[i];
+    if (!fresh || motor->error_code != MOTOR_DM_ENABLE) {
+        *state = LEG_CONTACT_UNKNOWN;
+        pending[i] = false;
+        return;
+    }
+    if (!new_frame) {
+        return;
+    }
+    if (*state == LEG_CONTACT_UNKNOWN) {
+        *state = LEG_CONTACT_OBSERVING;
+    }
+
+    // 进入和退出分开去抖，重复读取同一帧不能触发状态切换。
+    const float load = fabsf(motor->motor_msg.torque_current);
+    const float speed = fabsf(motor->motor_msg.motor_speed);
+    const bool loaded = *state == LEG_CONTACT_SUSPECTED;
+    const bool change = loaded ? (load <= 14.0f || speed >= 0.20f)
+                               : (load >= 20.0f && speed <= 0.10f);
+    if (!change) {
+        pending[i] = false;
+    } else if (!pending[i]) {
+        pending[i] = true;
+        since[i] = now;
+    } else if (now - since[i] >= (loaded ? 20U : 40U)) {
+        *state = loaded ? LEG_CONTACT_OBSERVING : LEG_CONTACT_SUSPECTED;
+        pending[i] = false;
+    }
+}
+
 bool LegRefresh(uint32_t now, bool allow_enable)
 {
     static uint32_t last_enable[2];
@@ -111,6 +152,7 @@ bool LegRefresh(uint32_t now, bool allow_enable)
     for (unsigned i = 0; i < 2; ++i) {
         DM_motor_t *motor = &leg[i];
         taskENTER_CRITICAL();
+        const uint8_t previous_count = feedback[i].count;
         bool fresh = RisingFeedbackValid(&feedback[i], &motor->motor_msg.can_msg, now);
         if (fresh) {
             Motor_DM_Refresh(motor);
@@ -124,6 +166,7 @@ bool LegRefresh(uint32_t now, bool allow_enable)
             requested[i] = true;
         }
         taskEXIT_CRITICAL();
+        ObserveLegContact(i, now, fresh, feedback[i].count != previous_count);
         ready &= fresh && motor->error_code == MOTOR_DM_ENABLE;
     }
     return ready;
