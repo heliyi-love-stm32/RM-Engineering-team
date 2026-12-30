@@ -55,9 +55,9 @@ typedef struct {
 
 static const profile_t profile[2] = {
     /* 丝杆参数 */
-    {CONNECT_P19, CONNECT_SCREW_TURNS, 5.0f, 20.0f, 2500.0f, 750.0f},
+    {CONNECT_P19, CONNECT_SCREW_TURNS, 5.0f, 20.0f, 3000.0f, 750.0f},
     /* 齿轮参数 */
-    {CONNECT_P36, CONNECT_GEAR_DEGREES / 360.0f, 6.0f, 48.0f, 2000.0f, 300.0f}
+    {CONNECT_P36, CONNECT_GEAR_DEGREES / 360.0f, 6.0f, 48.0f, 2500.0f, 300.0f}
 };
 
 /**
@@ -85,6 +85,9 @@ static uint32_t motion_since;     /* 开始运动的时间戳 */
 static uint32_t settled_ms;       /* 电机稳定持续时间 */
 static uint8_t candidate;         /* 拨杆状态候选值（消抖用） */
 static uint8_t homed;             /* 已完成初始化标志 */
+static uint8_t holding_rack;      /* 中档保持目标是否已采集 */
+static uint8_t rack_neutral_seen; /* 2006 保护停机后已稳定回中 */
+static float rack_hold_turns;     /* 两个齿轮输出轴的平均保持位置 */
 static float rate;                /* 当前行程速率（0.0-1.0/秒）*/
 
 /* 全局调试数据 */
@@ -115,6 +118,7 @@ static float limit(float x, float bound)
 static void stop_outputs(void)
 {
     rate = 0.0f;
+    holding_rack = 0U;
     settled_ms = 0U;
     for (unsigned i = 0; i < CONNECT_AXES; ++i) {
         axes[i].integral = 0.0f;
@@ -137,7 +141,7 @@ void Connect_Reset(void)
 {
     for (unsigned i = 0; i < CONNECT_AXES; ++i) axes[i] = (axis_t){0};
     Connect_Debug = (connect_debug_t){.state = CONNECT_WAIT_MIDDLE};
-    candidate = homed = 0U;
+    candidate = homed = rack_neutral_seen = 0U;
     last_step = switch_since = motion_since = 0U;
     stop_outputs();
 }
@@ -175,6 +179,63 @@ static void trip(unsigned i, connect_fault_t reason)
 {
     Connect_Debug.fault_id = (uint8_t)(i + 1U);  /* 1-based ID */
     Connect_Fail(reason);
+}
+
+static void stop_for_rack(unsigned i, connect_fault_t reason)
+{
+    Connect_Debug.rack_stop_id = (uint8_t)(i + 1U);
+    Connect_Debug.rack_stop_sw2 = Connect_Debug.sw2;
+    Connect_Debug.rack_stop_reason = reason;
+    Connect_Debug.rack_alignment_required = 0U;
+    rack_neutral_seen = 0U;
+    stop_outputs();
+    Connect_Debug.state = CONNECT_RACK_STOPPED;
+}
+
+static uint8_t check_motion_limits(const connect_sample_t sample[CONNECT_AXES])
+{
+    for (unsigned i = 0; i < CONNECT_AXES; ++i) {
+        const profile_t *cfg = &profile[i / 2];
+        float pos = Connect_Debug.turns[i];
+        if (magnitude(sample[i].rpm) > 1.5f * cfg->max_rpm) {
+            trip(i, CONNECT_OVERSPEED);
+            return 0;
+        }
+        if (magnitude(pos - Connect_Debug.turns[i ^ 1U]) > (i < 2 ? 0.06f : 0.02f)) {
+            trip(i, CONNECT_PAIR_ERROR);
+            return 0;
+        }
+        if (Connect_Debug.first_sw2 != 0U) {
+            float lower = Connect_Debug.first_sw2 == SW_DOWN ? -1.0f : 0.0f;
+            float margin = i < 2 ? 0.025f : 0.010f;
+            if (pos < lower * cfg->travel - margin ||
+                pos > (lower + 1.0f) * cfg->travel + margin) {
+                trip(i, CONNECT_TRAVEL_LIMIT);
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+static float measured_progress(float lower, float upper)
+{
+    float progress = 0.0f;
+    for (unsigned i = 0; i < CONNECT_AXES; ++i)
+        progress += Connect_Debug.turns[i] / profile[i / 2].travel;
+    progress /= CONNECT_AXES;
+    if (progress < lower) progress = lower;
+    if (progress > upper) progress = upper;
+    return progress;
+}
+
+static uint8_t progress_is_aligned(float progress)
+{
+    for (unsigned i = 0; i < CONNECT_AXES; ++i) {
+        float lag = magnitude(Connect_Debug.turns[i] - progress * profile[i / 2].travel);
+        if (lag > (i < 2 ? 0.12f : 0.035f)) return 0U;
+    }
+    return 1U;
 }
 
 /**
@@ -321,10 +382,10 @@ static float speed_pi(unsigned i, float rpm_error, float dt)
     return limit(raw, cfg->max_current);
 }
 
-static float reference_rpm(const profile_t *cfg, float turns)
+static float reference_rpm(const profile_t *cfg, float turns, float target, float target_rate)
 {
-    float error = (Connect_Debug.progress * cfg->travel - turns) * cfg->ratio;
-    return 60.0f * rate * cfg->travel * cfg->ratio + 420.0f * error;
+    float error = (target - turns) * cfg->ratio;
+    return 60.0f * target_rate * cfg->travel * cfg->ratio + 420.0f * error;
 }
 
 static void drive_screw(unsigned i, float dt)
@@ -332,7 +393,8 @@ static void drive_screw(unsigned i, float dt)
     const profile_t *cfg = &profile[0];
     float turns = Connect_Debug.turns[i];
     float skew = (Connect_Debug.turns[i ^ 1U] - turns) * cfg->ratio;
-    float rpm = limit(reference_rpm(cfg, turns) + 100.0f * skew, cfg->max_rpm);
+    float rpm = limit(reference_rpm(cfg, turns, Connect_Debug.progress * cfg->travel, rate)
+                      + 100.0f * skew, cfg->max_rpm);
     float current = speed_pi(i, rpm - direction[i] * Connect_Debug.actual_rpm[i], dt);
     Connect_Debug.target_rpm[i] = rpm;
     Connect_Debug.current[i] = (int16_t)(direction[i] * current);
@@ -341,13 +403,13 @@ static void drive_screw(unsigned i, float dt)
 /* 3、4 号齿条共用一个滑架。按机械方向取平均做位置和速度闭环。
  * 齿隙带来的左右位置差只做有限比例修正，不积分，不允许修正使两侧互顶。
  * 每台的堵转、偏差和超程检查仍使用各自的编码器。 */
-static void drive_rack(float dt)
+static void drive_rack(float dt, float target, float target_rate)
 {
     const profile_t *cfg = &profile[1];
     float p3 = Connect_Debug.turns[2], p4 = Connect_Debug.turns[3];
     float v3 = direction[2] * Connect_Debug.actual_rpm[2];
     float v4 = direction[3] * Connect_Debug.actual_rpm[3];
-    float rpm = limit(reference_rpm(cfg, 0.5f * (p3 + p4)), cfg->max_rpm);
+    float rpm = limit(reference_rpm(cfg, 0.5f * (p3 + p4), target, target_rate), cfg->max_rpm);
     float common = speed_pi(2, rpm - 0.5f * (v3 + v4), dt);
 
     /* 单侧卡滞时，平均位置可能仍在目标上。按位置差和速度差单独纠偏，
@@ -415,8 +477,53 @@ void Connect_Step(uint32_t now, uint8_t sw2, uint8_t bus_ok,
         candidate = sw2;
         switch_since = now;
     }
-    /* 中档立即撤流，换档消抖期间也不继续执行之前的方向。 */
-    if (sw2 == SW_MIDDLE || now - switch_since < SWITCH_MS) {
+    if (!check_motion_limits(sample)) return;
+
+    if (Connect_Debug.state == CONNECT_RACK_STOPPED) {
+        if (sw2 == SW_MIDDLE && now - switch_since >= SWITCH_MS)
+            rack_neutral_seen = 1U;
+        if (!rack_neutral_seen || sw2 == SW_MIDDLE || now - switch_since < SWITCH_MS) {
+            stop_outputs();
+            return;
+        }
+        uint8_t first_sw2 = Connect_Debug.first_sw2 ? Connect_Debug.first_sw2 : sw2;
+        float lower = first_sw2 == SW_DOWN ? -1.0f : 0.0f;
+        if (!progress_is_aligned(measured_progress(lower, lower + 1.0f))) {
+            Connect_Debug.rack_alignment_required = 1U;
+            rack_neutral_seen = 0U;
+            stop_outputs();
+            return;
+        }
+        Connect_Debug.rack_alignment_required = 0U;
+        Connect_Debug.state = CONNECT_STOPPED;
+        rack_neutral_seen = 0U;
+    }
+
+    if (sw2 == SW_MIDDLE) {
+        if (!holding_rack) {
+            stop_outputs();
+            rack_hold_turns = 0.5f * (Connect_Debug.turns[2] + Connect_Debug.turns[3]);
+            holding_rack = 1U;
+        }
+        Connect_Debug.state = CONNECT_STOPPED;
+        for (unsigned i = 2; i < CONNECT_AXES; ++i) {
+            float pos = Connect_Debug.turns[i];
+            float lag = magnitude(pos - rack_hold_turns);
+            if (stalled(i, lag, now)) {
+                stop_for_rack(i, CONNECT_STALL);
+                return;
+            }
+            if (lag > 0.035f) {
+                stop_for_rack(i, CONNECT_TRACKING_ERROR);
+                return;
+            }
+        }
+        drive_rack(0.001f * (float)elapsed, rack_hold_turns, 0.0f);
+        return;
+    }
+
+    /* 换档消抖期间撤流，不继续执行之前的方向。 */
+    if (now - switch_since < SWITCH_MS) {
         stop_outputs();
         Connect_Debug.state = CONNECT_STOPPED;
         return;
@@ -431,13 +538,7 @@ void Connect_Step(uint32_t now, uint8_t sw2, uint8_t bus_ok,
     connect_state_t state = Connect_Debug.state;
     if (state == CONNECT_STOPPED) {
         /* 撤流后机构可能滑行。按实测进度重新起步，保留上电时的原点。 */
-        float progress = 0.0f;
-        for (unsigned i = 0; i < CONNECT_AXES; ++i)
-            progress += Connect_Debug.turns[i] / profile[i / 2].travel;
-        progress /= CONNECT_AXES;
-        if (progress < lower) progress = lower;
-        if (progress > upper) progress = upper;
-        Connect_Debug.progress = progress;
+        Connect_Debug.progress = measured_progress(lower, upper);
         motion_since = now;
         state = sw2 == SW_UP ? CONNECT_EXTENDING : CONNECT_RETURNING;
         Connect_Debug.state = state;
@@ -449,26 +550,15 @@ void Connect_Step(uint32_t now, uint8_t sw2, uint8_t bus_ok,
     for (unsigned i = 0; i < CONNECT_AXES; ++i) {
         const profile_t *cfg = &profile[i / 2];
         float pos = Connect_Debug.turns[i];
-        if (magnitude(sample[i].rpm) > 1.5f * cfg->max_rpm) {
-            trip(i, CONNECT_OVERSPEED);
-            return;
-        }
-        if (magnitude(pos - Connect_Debug.turns[i ^ 1U]) > (i < 2 ? 0.06f : 0.02f)) {
-            trip(i, CONNECT_PAIR_ERROR);
-            return;
-        }
-        const float margin = i < 2 ? 0.025f : 0.010f;
-        if (pos < lower * cfg->travel - margin || pos > upper * cfg->travel + margin) {
-            trip(i, CONNECT_TRAVEL_LIMIT);
-            return;
-        }
         float lag = magnitude(pos - Connect_Debug.progress * cfg->travel);
         if (stalled(i, lag, now)) {
-            trip(i, CONNECT_STALL);
+            if (i >= 2) stop_for_rack(i, CONNECT_STALL);
+            else trip(i, CONNECT_STALL);
             return;
         }
         if (lag > (i < 2 ? 0.12f : 0.035f)) {
-            trip(i, CONNECT_TRACKING_ERROR);
+            if (i >= 2) stop_for_rack(i, CONNECT_TRACKING_ERROR);
+            else trip(i, CONNECT_TRACKING_ERROR);
             return;
         }
         if (magnitude(pos - goal * cfg->travel) > 0.0025f) settled = 0;
@@ -476,7 +566,7 @@ void Connect_Step(uint32_t now, uint8_t sw2, uint8_t bus_ok,
     /* 四轴全部通过保护检查后再更新指令，防止故障快照混入本周期的部分指令。 */
     drive_screw(0, dt);
     drive_screw(1, dt);
-    drive_rack(dt);
+    drive_rack(dt, Connect_Debug.progress * profile[1].travel, rate);
     if (state == CONNECT_EXTENDING || state == CONNECT_RETURNING) {
         settled_ms = settled ? settled_ms + elapsed : 0U;
         if (settled_ms >= 100U)

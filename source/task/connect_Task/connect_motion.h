@@ -15,8 +15,10 @@
  * 通过遥控器拨杆（sw2）控制整个连接机构的运动：
  * 首次有效拨动方向需有完整可用行程。上电位置为一个端点，两端间距固定。
  * - sw2=1（上）：正转至展开端
- * - sw2=3（中）：上电静止时采原点，运行中立即撤流停止
+ * - sw2=3（中）：上电静止时采原点；运行中丝杆撤流，齿轮保持当前位置
  * - sw2=2（下）：反转至收回端，允许首次下拨
+ * - 2006 堵转或跟踪误差时四轴撤流，消除障碍并对齐后须回中再拨动
+ * - 失联、超程、配对误差等故障仍锁存；停机撤流不能代替机械制动
  */
 
 /* 电机数量（丝杆×2 + 齿轮×2） */
@@ -40,8 +42,9 @@ typedef enum {
     CONNECT_EXTENDING,    /* 展开中：丝杆和齿轮向展开目标运动 */
     CONNECT_EXTENDED,     /* 完全展开：展开运动完成 */
     CONNECT_RETURNING,    /* 反转至收回端 */
-    CONNECT_STOPPED,      /* 中档或方向消抖期间撤流 */
-    CONNECT_FAULT         /* 故障：发生保护触发 */
+    CONNECT_STOPPED,      /* 中档齿轮保持位置，方向消抖期间撤流 */
+    CONNECT_FAULT,        /* 故障：发生保护触发 */
+    CONNECT_RACK_STOPPED  /* 2006 保护停机，需位置对齐并回中后重新拨动 */
 } connect_state_t;
 
 /**
@@ -96,6 +99,10 @@ typedef struct {
     int16_t fault_command[CONNECT_AXES];
     int16_t feedback_current[CONNECT_AXES]; /* 最近采样，故障时冻结，原始值 */
     uint8_t first_sw2; /* 0 待选，1 先上，2 先下；仅复位时清除 */
+    connect_fault_t rack_stop_reason; /* 最近一次可恢复停机原因 */
+    uint8_t rack_stop_id;  /* 最近一次可恢复停机的电机 ID，复位时清除 */
+    uint8_t rack_stop_sw2; /* 最近一次可恢复停机时的拨杆位置 */
+    uint8_t rack_alignment_required; /* 上次尝试恢复时四轴位置尚未对齐 */
 } connect_debug_t;
 
 /* 全局调试数据，可通过 Watch 或调试器监测 */

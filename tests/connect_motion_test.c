@@ -19,6 +19,11 @@ static int stopped(void)
     return 1;
 }
 
+static int screws_stopped(void)
+{
+    return Connect_Debug.current[0] == 0 && Connect_Debug.current[1] == 0;
+}
+
 static void cycle(unsigned sw, int duration)
 {
     for (int t = 0; t < duration; t += CONNECT_PERIOD_MS) {
@@ -75,7 +80,8 @@ static int rack_cycle(int threshold, double lash, int blocked)
     frozen = 12;
     double shaft = 0, rpm = 0, max_diff = 0, peak = 0;
     int oppose = 0;
-    for(int t=0; t<54000 && !Connect_Debug.fault; t+=2) {
+    for(int t=0; t<54000 && !Connect_Debug.fault &&
+        Connect_Debug.state != CONNECT_RACK_STOPPED; t+=2) {
         double left = -Connect_Debug.current[2], right = Connect_Debug.current[3];
         if (absolute(left)>peak) peak=absolute(left);
         if (absolute(right)>peak) peak=absolute(right);
@@ -101,9 +107,9 @@ static int rack_cycle(int threshold, double lash, int blocked)
     }
     printf("resist=%d lash=%.4f fault=%d state=%d diff=%.0f peak=%.0f opposing=%d\n",
           threshold,lash,Connect_Debug.fault,Connect_Debug.state,max_diff,peak,oppose);
-    CHECK(peak <= 1300 && oppose == 0);
-    if (blocked) CHECK(Connect_Debug.fault == CONNECT_STALL && stopped());
-    else CHECK(Connect_Debug.state == CONNECT_HOME && at(0));
+    CHECK(oppose == 0);
+    if (blocked) CHECK(Connect_Debug.state == CONNECT_RACK_STOPPED && stopped());
+    else CHECK(peak <= 1300 && Connect_Debug.state == CONNECT_HOME && at(0));
     frozen=0;
     return 0;
 }
@@ -151,9 +157,115 @@ static int uneven_rack(int loaded_id, double friction)
     return 0;
 }
 
+static int blocked_rack_restart(void)
+{
+    Connect_Reset();
+    frozen = 0;
+    ms = 0;
+    for (int i = 0; i < 4; ++i) {
+        pos[i] = speed[i] = 0;
+        s[i] = (connect_sample_t){0};
+    }
+    cycle(3, 160);
+    frozen = 12;
+    for (int t = 0; t < 5000 && Connect_Debug.state != CONNECT_RACK_STOPPED &&
+         Connect_Debug.fault == CONNECT_OK; t += 2) {
+        ++s[2].count;
+        ++s[3].count;
+        cycle(1, 2);
+    }
+    CHECK(stopped() && Connect_Debug.fault == CONNECT_OK &&
+          Connect_Debug.state == CONNECT_RACK_STOPPED &&
+          Connect_Debug.rack_stop_reason == CONNECT_TRACKING_ERROR);
+    for (int t = 0; t < 100; t += 2) {
+        ++s[2].count;
+        ++s[3].count;
+        cycle(1, 2);
+    }
+    CHECK(stopped() && Connect_Debug.state == CONNECT_RACK_STOPPED);
+    for (int t = 0; t < 40; t += 2) {
+        ++s[2].count;
+        ++s[3].count;
+        cycle(3, 2);
+    }
+    CHECK(stopped() && Connect_Debug.state == CONNECT_RACK_STOPPED);
+    for (int t = 0; t < 40; t += 2) {
+        ++s[2].count;
+        ++s[3].count;
+        cycle(1, 2);
+    }
+    CHECK(stopped() && Connect_Debug.state == CONNECT_RACK_STOPPED &&
+          Connect_Debug.rack_alignment_required);
+    /* Simulate manual alignment with all outputs off, while the switch stays up. */
+    double target = 0.5 * (Connect_Debug.turns[0] + Connect_Debug.turns[1]) /
+                    CONNECT_SCREW_TURNS * (CONNECT_GEAR_DEGREES / 360.0) *
+                    CONNECT_P36 * 8192.0;
+    for (int t = 0; t < 1000; t += 2) {
+        for (int i = 2; i < 4; ++i) {
+            double goal = i == 2 ? -target : target;
+            double delta = goal - pos[i];
+            if (delta > 1000) delta = 1000;
+            if (delta < -1000) delta = -1000;
+            pos[i] += delta;
+            s[i].angle = ((int)pos[i] + 8175 - i * 1901) & 8191;
+            ++s[i].count;
+        }
+        cycle(1, 2);
+        CHECK(stopped() && Connect_Debug.state == CONNECT_RACK_STOPPED);
+    }
+    for (int t = 0; t < 40; t += 2) {
+        ++s[2].count;
+        ++s[3].count;
+        cycle(3, 2);
+    }
+    int resumed = 0;
+    for (int t = 0; t < 5000 && Connect_Debug.fault == CONNECT_OK; t += 2) {
+        ++s[2].count;
+        ++s[3].count;
+        cycle(1, 2);
+        if (Connect_Debug.state != CONNECT_RACK_STOPPED) resumed = 1;
+        if (resumed && Connect_Debug.state == CONNECT_RACK_STOPPED) break;
+    }
+    CHECK(resumed && stopped() && Connect_Debug.state == CONNECT_RACK_STOPPED &&
+          Connect_Debug.rack_stop_reason == CONNECT_TRACKING_ERROR);
+    frozen = 0;
+    return 0;
+}
+
+static int single_rack_pair_fault(void)
+{
+    Connect_Reset();
+    frozen = 0;
+    ms = 0;
+    for (int i = 0; i < 4; ++i) {
+        pos[i] = speed[i] = 0;
+        s[i] = (connect_sample_t){0};
+    }
+    cycle(3, 160);
+    frozen = 4;
+    s[2].feedback_current = -550;
+    for (int j = 0; j < 1000 && !Connect_Debug.fault &&
+         Connect_Debug.state != CONNECT_RACK_STOPPED; ++j) {
+        ++s[2].count;
+        cycle(1, 2);
+    }
+    CHECK(stopped() && Connect_Debug.fault == CONNECT_PAIR_ERROR);
+    CHECK(Connect_Debug.fault_state == CONNECT_EXTENDING && Connect_Debug.fault_sw2 == 1);
+    CHECK(Connect_Debug.fault_command[2] < 0 && Connect_Debug.feedback_current[2] == -550);
+    frozen = 0;
+    cycle(3, 1000);
+    CHECK(stopped() && Connect_Debug.state == CONNECT_FAULT && Connect_Debug.fault_sw2 == 1);
+    CHECK(Connect_Debug.sw2 == 3 && Connect_Debug.feedback_current[2] == -550);
+    return 0;
+}
+
 
 int main(void)
 {
+    CHECK(blocked_rack_restart() == 0);
+    printf("blocked rack restart PASS\n");
+    CHECK(single_rack_pair_fault() == 0);
+    printf("single rack pair fault PASS\n");
     Connect_Reset();
     cycle(1, 500);
     CHECK(Connect_Debug.state == CONNECT_WAIT_MIDDLE && stopped());
@@ -169,7 +281,7 @@ int main(void)
     CHECK(Connect_Debug.first_sw2 == 2 && Connect_Debug.state == CONNECT_RETURNING);
     CHECK(speed[0]<0 && speed[1]<0 && speed[2]>0 && speed[3]<0);
     cycle(3, 2);
-    CHECK(stopped() && Connect_Debug.state == CONNECT_STOPPED);
+    CHECK(screws_stopped() && Connect_Debug.state == CONNECT_STOPPED);
     cycle(3, 500);
     CHECK(Connect_Debug.turns[0] < 0 && Connect_Debug.turns[0] > -CONNECT_SCREW_TURNS);
     cycle(2, 25000);
@@ -207,9 +319,9 @@ int main(void)
     CHECK(Connect_Debug.state == CONNECT_EXTENDED && at(1));
     /* 中档不自动回程，重复上档不增加行程。 */
     cycle(3, 2);
-    CHECK(Connect_Debug.state == CONNECT_STOPPED && stopped());
+    CHECK(Connect_Debug.state == CONNECT_STOPPED && screws_stopped());
     cycle(3, 2000);
-    CHECK(at(1) && stopped());
+    CHECK(at(1) && screws_stopped());
     cycle(1, 1000);
     CHECK(Connect_Debug.state == CONNECT_EXTENDED && at(1));
     cycle(2, 2000);
@@ -220,10 +332,10 @@ int main(void)
     /* 正转中停下、续行，再下拨回程，中途停下后继续返回原点。 */
     start();
     cycle(3, 2);
-    CHECK(Connect_Debug.state == CONNECT_STOPPED && stopped());
+    CHECK(Connect_Debug.state == CONNECT_STOPPED && screws_stopped());
     cycle(3, 1000);
     float paused = Connect_Debug.turns[0];
-    CHECK(paused > 0 && paused < CONNECT_SCREW_TURNS && stopped());
+    CHECK(paused > 0 && paused < CONNECT_SCREW_TURNS && screws_stopped());
     cycle(1, 12);
     CHECK(stopped());
     cycle(1, 2000);
@@ -233,9 +345,9 @@ int main(void)
     cycle(2, 1000);
     CHECK(Connect_Debug.state == CONNECT_RETURNING);
     cycle(3, 2);
-    CHECK(Connect_Debug.state == CONNECT_STOPPED && stopped());
+    CHECK(Connect_Debug.state == CONNECT_STOPPED && screws_stopped());
     cycle(3, 1000);
-    CHECK(stopped() && !at(0));
+    CHECK(screws_stopped() && !at(0));
     cycle(2, 8500);
     CHECK(Connect_Debug.state == CONNECT_HOME && at(0));
     /* 不经过中档直接切换方向，先停止旧指令。 */
@@ -249,6 +361,69 @@ int main(void)
     cycle(2, 9000);
     CHECK(Connect_Debug.state == CONNECT_HOME && at(0));
     printf("up, neutral, down, resume and reversal PASS\n");
+    /* 中档锁定进入时的位置，外力拨动后产生反向力矩，丝杆始终撤流。 */
+    Connect_Reset();
+    frozen = 0;
+    for (int j = 0; j < 4; ++j) { pos[j] = speed[j] = 0; s[j] = (connect_sample_t){0}; }
+    cycle(3, 160);
+    cycle(3, 2);
+    pos[2] -= 200;
+    pos[3] += 200;
+    cycle(3, 2);
+    CHECK(screws_stopped() && Connect_Debug.current[2] > 0 && Connect_Debug.current[3] < 0);
+    cycle(3, 1000);
+    CHECK(Connect_Debug.fault == CONNECT_OK && absolute(Connect_Debug.turns[2]) < 0.0002 &&
+          absolute(Connect_Debug.turns[3]) < 0.0002 && screws_stopped());
+    /* 保持时反馈丢失仍立即停掉所有电机。 */
+    frozen = 4;
+    cycle(3, 30);
+    CHECK(stopped() && Connect_Debug.fault == CONNECT_FEEDBACK_LOST);
+    frozen = 0;
+    Connect_Reset();
+    for (int j = 0; j < 4; ++j) { pos[j] = speed[j] = 0; s[j] = (connect_sample_t){0}; }
+    cycle(3, 160);
+    cycle(3, 2);
+    s[2].angle = (s[2].angle - 1200) & 8191;
+    s[3].angle = (s[3].angle + 1200) & 8191;
+    for (int j = 0; j < 800 && Connect_Debug.state != CONNECT_RACK_STOPPED; ++j) {
+        ms += 2;
+        for (int k = 0; k < 4; ++k) { ++s[k].count; s[k].rpm = 0; }
+        Connect_Step(ms, 3, 1, s);
+    }
+    CHECK(stopped() && Connect_Debug.fault == CONNECT_OK &&
+          Connect_Debug.state == CONNECT_RACK_STOPPED && Connect_Debug.rack_stop_id >= 3 &&
+          Connect_Debug.rack_stop_sw2 == 3 && Connect_Debug.rack_stop_reason == CONNECT_STALL);
+    pos[2] -= 1200;
+    pos[3] += 1200;
+    cycle(1, 100);
+    CHECK(stopped() && Connect_Debug.state == CONNECT_RACK_STOPPED);
+    cycle(3, 40);
+    CHECK(stopped() && Connect_Debug.state == CONNECT_RACK_STOPPED);
+    cycle(1, 100);
+    CHECK(Connect_Debug.fault == CONNECT_OK && Connect_Debug.state == CONNECT_EXTENDING &&
+          !stopped());
+    /* 再次堵转仍停止；停机期间通信故障仍须锁存。 */
+    cycle(3, 2);
+    s[2].angle = (s[2].angle - 1200) & 8191;
+    s[3].angle = (s[3].angle + 1200) & 8191;
+    for (int j = 0; j < 800 && Connect_Debug.state != CONNECT_RACK_STOPPED &&
+         Connect_Debug.fault == CONNECT_OK; ++j) {
+        ms += 2;
+        for (int k = 0; k < 4; ++k) { ++s[k].count; s[k].rpm = 0; }
+        Connect_Step(ms, 3, 1, s);
+    }
+    CHECK(stopped() && Connect_Debug.state == CONNECT_RACK_STOPPED);
+    Connect_Step(ms + 2, 3, 0, s);
+    CHECK(stopped() && Connect_Debug.fault == CONNECT_BUS_FAULT);
+    start();
+    cycle(3, 2);
+    Connect_Step(ms + 2, 3, 0, s);
+    CHECK(stopped() && Connect_Debug.fault == CONNECT_BUS_FAULT);
+    start();
+    cycle(3, 2);
+    cycle(0, 2);
+    CHECK(stopped() && Connect_Debug.fault == CONNECT_RC_LOST);
+    printf("neutral hold and faults PASS\n");
     start();
     cycle(0, 4);
     cycle(1, 80);
@@ -273,23 +448,6 @@ int main(void)
         Connect_Step(ms, 1, 1, s);
     }
     CHECK(stopped() && Connect_Debug.fault == CONNECT_STALL);
-    /* 3 号反馈仍刷新，转子卡住，四轴必须停机，保留现场并禁止中档重启。 */
-    Connect_Reset();
-    for (int j = 0; j < 4; ++j) { speed[j] = 0; pos[j] = 0; }
-    cycle(3, 160);
-    frozen = 4;
-    s[2].feedback_current = -550;
-    for (int j = 0; j < 500 && !Connect_Debug.fault; ++j) {
-        ++s[2].count;
-        cycle(1, 2);
-    }
-    CHECK(stopped() && Connect_Debug.fault == CONNECT_STALL && Connect_Debug.fault_id == 3);
-    CHECK(Connect_Debug.fault_state == CONNECT_EXTENDING && Connect_Debug.fault_sw2 == 1);
-    CHECK(Connect_Debug.fault_command[2] < 0 && Connect_Debug.feedback_current[2] == -550);
-    frozen = 0;
-    cycle(3, 1000);
-    CHECK(stopped() && Connect_Debug.state == CONNECT_FAULT && Connect_Debug.fault_sw2 == 1);
-    CHECK(Connect_Debug.sw2 == 3 && Connect_Debug.feedback_current[2] == -550);
     /* 复现双丝杆堵转：两路计数仍在增加，2006 也必须停机。 */
     Connect_Reset();
     for (int j = 0; j < 4; ++j) { speed[j] = 0; pos[j] = 0; }
@@ -355,7 +513,7 @@ int main(void)
     CHECK(stopped() && Connect_Debug.fault == CONNECT_TX_FAILED);
     CHECK(rack_cycle(0, 0.003, 0) == 0);
     CHECK(rack_cycle(1000, 0.003, 0) == 0);
-    CHECK(rack_cycle(1400, 0.003, 1) == 0);
+    CHECK(rack_cycle(3000, 0.003, 1) == 0);
     CHECK(uneven_rack(3, 300) == 0);
     CHECK(uneven_rack(3, 1000) == 0);
     CHECK(uneven_rack(4, 1000) == 0);
