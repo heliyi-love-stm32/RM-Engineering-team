@@ -55,9 +55,9 @@ typedef struct {
 
 static const profile_t profile[2] = {
     /* 丝杆参数 */
-    {CONNECT_P19, CONNECT_SCREW_TURNS, 5.0f, 20.0f, 3000.0f, 750.0f},
+    {CONNECT_P19, CONNECT_SCREW_TURNS, 5.0f, 20.0f, 3000.0f, 1500.0f},
     /* 齿轮参数 */
-    {CONNECT_P36, CONNECT_GEAR_DEGREES / 360.0f, 6.0f, 48.0f, 2500.0f, 300.0f}
+    {CONNECT_P36, CONNECT_GEAR_DEGREES / 360.0f, 6.0f, 48.0f, 2500.0f, 1000.0f}
 };
 
 /**

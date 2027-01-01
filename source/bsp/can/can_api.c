@@ -335,6 +335,11 @@ static can_status_t Can_Send(can_msg_t *msg, can_send_kind_t kind)
             {
             case HAL_BUSY:    result = CAN_TX_BUSY;    break;
             case HAL_TIMEOUT: result = CAN_TX_TIMEOUT; break;
+            case HAL_ERROR:
+                /* STM32H7 HAL uses HAL_ERROR for a full TX FIFO. Keep all other errors fatal. */
+                result = diag->last_hal_error == HAL_FDCAN_ERROR_FIFO_FULL ?
+                         CAN_TX_BUSY : CAN_TX_ERROR;
+                break;
             default:          result = CAN_TX_ERROR;   break;
             }
         }

@@ -16,7 +16,7 @@
 #define DM_REMOTE_KP 10.0f
 #define DM_REMOTE_KD 1.0f
 #define DM_PITCH_AXIS 1U  /* DM4 */
-#define DM_PITCH_GAIN_SCALE 2.5f
+#define DM_PITCH_GAIN_SCALE 3.0f/* DM4 位置环增益放大，避免俯仰轴在重力下慢速下垂。 */
 
 /* MIT 中位置项与速度项共享同一驱动力。限制目标领先量，避免摇杆积分跑远。 */
 #define DM_REMOTE_LEAD_RAD (DM_REMOTE_MAX_SPEED_RAD_S * DM_REMOTE_KD / DM_REMOTE_KP)
@@ -182,7 +182,8 @@ uint8_t Remote_Gimbal_Step(uint8_t i, const DM_motor_t *motor, int16_t stick,
 
     /* 以同一系数提升位置环增益、目标角变化率和前馈，接管第一帧均为零。 */
     float gain = (float)axis->takeover_ms / (float)DM_REMOTE_TAKEOVER_MS;
-    float speed = DM_REMOTE_MAX_SPEED_RAD_S * input * gain;
+    //float speed = DM_REMOTE_MAX_SPEED_RAD_S * input * gain;
+    float speed = ((i == 0U) ? -DM_REMOTE_MAX_SPEED_RAD_S : DM_REMOTE_MAX_SPEED_RAD_S) * input * gain;
     /* 优先阻止继续向外推进，反向摇杆随时可退出边界。
      * 实测角因惯性越界时，绝不扩大软限位或把中心移到新位置。 */
     if ((speed > 0.0f && (position >= upper || measured_speed >= DM_REMOTE_MAX_SPEED_RAD_S)) ||

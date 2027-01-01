@@ -17,6 +17,7 @@ void DM_Guard_Init(dm_guard_t *g, DM_motor_t *motor)
 {
     *g = (dm_guard_t){0};
     g->motor = motor;
+    g->enable_timeout_ms = DM_ENABLE_TIMEOUT_MS;
     begin_request(g, DM_STOP_PENDING, HAL_GetTick());
 }
 
@@ -54,7 +55,7 @@ uint8_t DM_Guard_Refresh(dm_guard_t *g, uint32_t now, uint8_t bus_ok)
 
     if ((g->state == DM_RUNNING && m->error_code != MOTOR_DM_ENABLE) ||
         (g->state == DM_STOP_CONFIRMED && m->error_code != Motor_DM_DISABLE) ||
-        (g->state == DM_ENABLE_PENDING && now - g->since >= DM_ENABLE_TIMEOUT_MS))
+        (g->state == DM_ENABLE_PENDING && now - g->since >= g->enable_timeout_ms))
     {
         begin_request(g, DM_STOP_PENDING, now);
         return 0U;

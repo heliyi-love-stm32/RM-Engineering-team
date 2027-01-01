@@ -29,7 +29,7 @@
 #define CONNECT_GEAR_DEGREES 280.0f        /* 齿轮旋转度数 */
 #define CONNECT_P19 (3591.0f / 187.0f)     /* 丝杆减速比 */
 #define CONNECT_P36 36.0f                  /* 齿轮减速比 */
-#define CONNECT_SCREW_ROTOR_RPM 600.0f     /* 丝杆转子巡航转速 */
+#define CONNECT_SCREW_ROTOR_RPM 1000.0f     /* 丝杆转子巡航转速 */
 #define CONNECT_PERIOD_MS 2U               /* 控制周期 2ms */
 
 /**
